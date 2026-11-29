@@ -11,7 +11,7 @@ import { z } from '@hono/zod-openapi';
 
 import type { IDownstreamService } from '../../config/account-deletion.js';
 import { errorName } from '../../shared/errors.js';
-import { INTERNAL_USERS_PATH } from './deletion.js';
+import { requestInternalUserEndpoint } from '../../shared/internal-service.js';
 
 /**
  * 每个下游服务汇总接口的超时（毫秒）。
@@ -95,11 +95,11 @@ export async function fetchServiceSummary(
   let status: number;
   let body: unknown;
   try {
-    const response = await fetchFn(`${service.baseUrl}${INTERNAL_USERS_PATH}${encodeURIComponent(userId)}/summary`, {
+    const response = await requestInternalUserEndpoint(service, userId, {
       method: 'GET',
-      headers: { Authorization: `Bearer ${service.token}`, Accept: 'application/json' },
-      redirect: 'error',
-      signal: AbortSignal.timeout(timeoutMs),
+      pathSuffix: '/summary',
+      fetch: fetchFn,
+      timeoutMs,
     });
     status = response.status;
     if (status >= 200 && status <= 299) {

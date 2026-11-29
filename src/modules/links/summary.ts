@@ -6,6 +6,7 @@
 import type { IDownstreamService } from '../../config/account-deletion.js';
 import type { DataLinkSource } from '../../config/data-links.js';
 import { dataLinkNotGranted, dataLinkUnavailable, dataLinkUpstreamFailed, errorName } from '../../shared/errors.js';
+import { requestInternalUserEndpoint } from '../../shared/internal-service.js';
 import {
   DATA_LINK_SCOPE,
   DATA_LINK_TARGET,
@@ -22,9 +23,6 @@ import {
  * 用户打开账户页时就会取，所以要短：来源后端慢或挂了，App 宁可 5 秒后用本机缓存，也不要让页面一直等。
  */
 export const ITEM_VALUE_SUMMARY_TIMEOUT_MS = 5_000;
-
-/** 来源后端内部接口的路径前缀，后面接 URL 编码后的用户 ID 和 /item-value-summary */
-const INTERNAL_USERS_PATH = '/internal/v1/users/';
 
 /** 取汇总的可选项，测试时注入假 fetch 和更短的超时 */
 export interface IFetchItemValueSummaryOptions {
@@ -62,15 +60,12 @@ export async function fetchItemValueSummary(
   let status: number;
   let text: string;
   try {
-    const response = await fetchFn(
-      `${service.baseUrl}${INTERNAL_USERS_PATH}${encodeURIComponent(userId)}/item-value-summary`,
-      {
-        method: 'GET',
-        headers: { Authorization: `Bearer ${service.token}`, Accept: 'application/json' },
-        redirect: 'error',
-        signal: AbortSignal.timeout(timeoutMs),
-      },
-    );
+    const response = await requestInternalUserEndpoint(service, userId, {
+      method: 'GET',
+      pathSuffix: '/item-value-summary',
+      fetch: fetchFn,
+      timeoutMs,
+    });
     status = response.status;
     // 无论成败都读完响应体，连接才能复用；读失败或超时按这次取汇总失败处理
     text = await response.text();

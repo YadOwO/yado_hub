@@ -8,6 +8,7 @@
 import { cors } from 'hono/cors';
 import { logger } from 'hono/logger';
 
+import { splitCommaSeparated } from './config/comma-separated.js';
 import { env } from './config/env.js';
 import { pingDb } from './db/index.js';
 import accountRoutes from './modules/account/routes.js';
@@ -35,7 +36,7 @@ app.use('*', async (c, next) => {
 app.use(
   '*',
   cors({
-    origin: env.CORS_ORIGINS === '*' ? '*' : env.CORS_ORIGINS.split(',').map((item) => item.trim()),
+    origin: env.CORS_ORIGINS === '*' ? '*' : splitCommaSeparated(env.CORS_ORIGINS),
     allowMethods: ['GET', 'POST', 'OPTIONS'],
     allowHeaders: ['Authorization', 'Content-Type'],
     maxAge: 86_400,

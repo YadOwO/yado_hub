@@ -10,6 +10,7 @@
  */
 import type { IDownstreamService } from '../../config/account-deletion.js';
 import { accountDeletionFailed, errorName, serviceNotConfigured } from '../../shared/errors.js';
+import { requestInternalUserEndpoint } from '../../shared/internal-service.js';
 
 /**
  * 每个下游服务删除接口的超时（毫秒）。
@@ -19,9 +20,6 @@ import { accountDeletionFailed, errorName, serviceNotConfigured } from '../../sh
  * 注销前的数据汇总（summary.ts）是并行调各下游，每个下游也是 10 秒，总时长约 10 秒。
  */
 export const DOWNSTREAM_DELETION_TIMEOUT_MS = 10_000;
-
-/** 下游服务内部接口的路径前缀，后面接 URL 编码后的用户 ID；删除与汇总（summary.ts）共用 */
-export const INTERNAL_USERS_PATH = '/internal/v1/users/';
 
 /** 决定这次注销要做哪些步骤所需的配置 */
 export interface IAccountDeletionConfig {
@@ -144,11 +142,11 @@ export async function deleteUserFromService(
   const timeoutMs = options.timeoutMs ?? DOWNSTREAM_DELETION_TIMEOUT_MS;
   let status: number;
   try {
-    const response = await fetchFn(`${service.baseUrl}${INTERNAL_USERS_PATH}${encodeURIComponent(userId)}`, {
+    const response = await requestInternalUserEndpoint(service, userId, {
       method: 'DELETE',
-      headers: { Authorization: `Bearer ${service.token}`, Accept: 'application/json' },
-      redirect: 'error',
-      signal: AbortSignal.timeout(timeoutMs),
+      pathSuffix: '',
+      fetch: fetchFn,
+      timeoutMs,
     });
     status = response.status;
     // 读完响应体再判断，连接才能复用；响应体很小，读失败按这一步失败处理
