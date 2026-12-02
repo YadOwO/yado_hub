@@ -21,6 +21,14 @@ jobs:
       contents: read
       packages: write # 推送镜像到 GHCR 所需
 
+    # 后端部署到两台线上服务器：美国（腾讯云）和大陆（阿里云广州，cn-* 域名）。
+    # 地址与主机公钥都不是秘密（IP 可从 DNS 查到），写在此处便于换机器时一处修改。
+    env:
+      US_DEPLOY_HOST: 43.153.106.134
+      US_DEPLOY_HOST_KEY: 43.153.106.134 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIM/6NCXedVHD9Zo54mFeYU4EeDkWcXJsSIHGyj6NSM44
+      CN_DEPLOY_HOST: 8.163.21.152
+      CN_DEPLOY_HOST_KEY: 8.163.21.152 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDKbBzF0ynrtwRHKNsekYVMLHNnT7yTiNZpyaig0WzP6
+
     steps:
       - name: 拉取代码
         uses: actions/checkout@v4
@@ -54,24 +62,29 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-      # 服务器上那把公钥在 authorized_keys 里被 forced command 限制为
-      # 只能执行 /opt/yado/scripts/deploy-yado-hub.sh，因此这里传什么命令都会被忽略，
-      # 写 true 仅作占位。部署脚本的输出与退出码会原样返回，失败时本步骤即失败。
-      - name: 触发服务器部署
+      # 两台服务器的 yado 用户装的是同一把部署公钥，所以共用 DEPLOY_SSH_KEY。它在 authorized_keys 里
+      # 被 forced command 限制为只能执行 /opt/yado/scripts/deploy-yado-hub.sh，因此 ssh 传什么命令都会被忽略，
+      # 写 true 仅作占位。部署脚本的输出与退出码会原样返回，失败时对应步骤即失败。
+      - name: 准备部署钥匙
         env:
           DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
-          # 地址与主机公钥都不是秘密（IP 可从 DNS 查到），写在此处便于换机器时一处修改。
-          DEPLOY_HOST: 8.163.21.152
-          DEPLOY_HOST_KEY: 8.163.21.152 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDKbBzF0ynrtwRHKNsekYVMLHNnT7yTiNZpyaig0WzP6
         run: |
           install -m 700 -d ~/.ssh
           echo "$DEPLOY_SSH_KEY" > ~/.ssh/deploy_key
           chmod 600 ~/.ssh/deploy_key
-          # 固定主机公钥而非用 StrictHostKeyChecking=no，避免中间人攻击
-          echo "$DEPLOY_HOST_KEY" > ~/.ssh/known_hosts
-          ssh -i ~/.ssh/deploy_key "yado@$DEPLOY_HOST" true
+          # 固定两台的主机公钥而非用 StrictHostKeyChecking=no，避免中间人攻击
+          printf '%s\n' "$US_DEPLOY_HOST_KEY" "$CN_DEPLOY_HOST_KEY" > ~/.ssh/known_hosts
 
-      # 成功时 SSH 已等待容器健康检查通过；构建、推送或部署失败也会走到这里。
+      # 先部署美国，成功后再部署大陆。步骤默认只在前面全部成功时运行，所以美国失败时不会再部署大陆。
+      - name: 部署到美国服务器
+        id: deploy_us
+        run: ssh -i ~/.ssh/deploy_key "yado@$US_DEPLOY_HOST" true
+
+      - name: 部署到大陆服务器
+        id: deploy_cn
+        run: ssh -i ~/.ssh/deploy_key "yado@$CN_DEPLOY_HOST" true
+
+      # 成功时两台服务器的 SSH 都已等待容器健康检查通过；构建、推送或部署失败也会走到这里。
       # 取消运行不发送通知。通知渠道故障不得改变部署本身的结果。
       - name: Bark 通知部署结果
         if: ${{ !cancelled() }}
@@ -80,18 +93,34 @@ jobs:
         env:
           BARK_DEVICE_KEY: ${{ secrets.BARK_DEVICE_KEY }}
           DEPLOY_STATUS: ${{ job.status }}
+          US_OUTCOME: ${{ steps.deploy_us.outcome }}
+          CN_OUTCOME: ${{ steps.deploy_cn.outcome }}
         run: |
           if [ -z "$BARK_DEVICE_KEY" ]; then
             echo "::warning::未配置 BARK_DEVICE_KEY，跳过 Bark 部署通知。"
             exit 0
           fi
 
+          SERVER=""
+          OTHER=""
+          # 美国失败时大陆不会部署；大陆失败时美国已是新版本。据此在通知里写明是哪台失败。
+          if [ "$US_OUTCOME" = "failure" ]; then
+            SERVER="美国"
+            OTHER="大陆服务器未部署。"
+          elif [ "$CN_OUTCOME" = "failure" ]; then
+            SERVER="大陆"
+            OTHER="美国服务器已是新版本，两边版本暂不一致。"
+          fi
+
           if [ "$DEPLOY_STATUS" = "success" ]; then
             TITLE="✅ yado_hub 生产部署成功"
-            DETAIL="服务器部署完成，容器健康检查通过。"
-          else
+            DETAIL="美国、大陆两台服务器都已部署完成，容器健康检查通过。"
+          elif [ -z "$SERVER" ]; then
             TITLE="❌ yado_hub 生产部署失败"
-            DETAIL="构建、镜像推送或服务器部署失败，请查看部署日志。"
+            DETAIL="构建、镜像推送或部署准备失败，两台服务器都未部署，请查看部署日志。"
+          else
+            TITLE="❌ yado_hub 部署失败（${SERVER}）"
+            DETAIL="${SERVER}服务器部署失败。${OTHER}请查看部署日志。"
           fi
 
           RUN_URL="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/attempts/${GITHUB_RUN_ATTEMPT}"
