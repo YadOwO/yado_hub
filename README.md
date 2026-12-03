@@ -229,19 +229,29 @@ hub 只存授权记录（`yado_hub.data_links`：用户、来源 `yadoi`、使�
 
 ## 首次上线（一次性）
 
-服务器与其他服务共用（`8.163.21.152`，见 `yadoServer/服务器重建手册.md`）。相关文件都在 `deploy/` 下。
-**数据库角色与迁移（第 4、5 步）必须在合并到 `main` 之前完成**，否则自动部署后容器会起不来。
+hub 部署在两台服务器上，都与其他服务共用（见 `yadoServer/服务器重建手册.md`）。相关文件都在 `deploy/` 下。
+
+| 服务器 | IP | 域名 |
+| --- | --- | --- |
+| 美国（腾讯云） | `43.153.106.134` | `hub-api.yado1225.top` |
+| 广州（阿里云，大陆） | `8.163.21.152` | `cn-hub-api.yado1225.top` |
+
+两台的 Postgres、Logto、`.env` 各自独立，用户数据互不共享；下面第 4–9 步（建角色、迁移、`.env`、compose、
+部署脚本和 `authorized_keys`、nginx）**每台都要做一遍**。部署公钥两台装同一把，私钥仍只有一个 Secret
+`DEPLOY_SSH_KEY`。广州的 nginx 配置要把 `server_name` 改成 `cn-hub-api.yado1225.top`，广州 `.env` 的
+`LOGTO_ISSUER` 指向 cn-accounts。
+**两台的数据库角色与迁移（第 4、5 步）都必须在合并到 `main` 之前完成**，否则自动部署后对应那台的容器会起不来。
 
 | 项目 | 值 |
 | --- | --- |
-| 域名 | `hub-api.yado1225.top`（泛域名证书已覆盖） |
+| 域名 | 美国 `hub-api.yado1225.top`，广州 `cn-hub-api.yado1225.top`（泛域名证书已覆盖） |
 | 容器端口 | 7791（不暴露公网，仅经 nginx 反代） |
 | 镜像 | `ghcr.io/yadowo/yado_hub` |
 | Logto audience | `https://api.yado1225.top/hub` |
 
 1. **GitHub**：创建仓库 `YadOwO/yado_hub` 并推送。首次构建后到 GHCR 把 `yado_hub` 包设为
    public，或在服务器上 `docker login ghcr.io`，否则服务器拉不到镜像。
-2. **DNS**：添加 A 记录 `hub-api` → `8.163.21.152`。
+2. **DNS**：添加 A 记录 `hub-api` → `43.153.106.134`，`cn-hub-api` → `8.163.21.152`。
 3. **Logto**：Console → API resources 新建资源，标识符填 `https://api.yado1225.top/hub`
    （创建后不可修改）。App 登录时要一并申请该 resource。
 4. **建角色与 schema**：把 `deploy/postgres-init.sql` 中的 `<密码>` 换成新生成的强密码，在服务器上执行
@@ -268,11 +278,15 @@ hub 只存授权记录（`yado_hub.data_links`：用户、来源 `yadoi`、使�
     ```bash
     curl -s https://hub-api.yado1225.top/health                 # {"status":"ok","db":"up",...}
     curl -s https://hub-api.yado1225.top/v1/feedback/yadoa/unread   # 401
+    curl -s https://cn-hub-api.yado1225.top/health                 # {"status":"ok","db":"up",...}
+    curl -s https://cn-hub-api.yado1225.top/v1/feedback/yadoa/unread   # 401
     ```
 11. **备份**：`/opt/yado/yado-hub/.env` 含数据库密码，记得存进密码管理器。
     `backup-db.sh` 的 `pg_dumpall` 已覆盖 `yado_hub` schema。
 
 ## 数据库迁移
+
+两台服务器（美国、广州）的数据库各自独立，有新迁移时两台都要在合并到 `main` 之前执行，否则对应那台部署会失败。
 
 迁移不进流水线，有新迁移时先手工执行，再合并发布。Postgres 不暴露公网，经 SSH 隧道在本机执行。
 
@@ -282,18 +296,19 @@ hub 只存授权记录（`yado_hub.data_links`：用户、来源 `yadoi`、使�
 ```bash
 (
   set -euo pipefail
+  SERVER=root@8.163.21.152  # 广州；美国禁止 root 登录，换成重建手册里有 docker 权限的登录账号
   PSQL="docker exec -i yado-postgres-1 psql -U postgres -d yado -c"
   tunnel_pid=
   cleanup() {
     if [ -n "$tunnel_pid" ]; then
       kill "$tunnel_pid" 2>/dev/null || true
     fi
-    ssh root@8.163.21.152 "$PSQL 'REVOKE CREATE ON DATABASE yado FROM yado_hub'" || true
+    ssh "$SERVER" "$PSQL 'REVOKE CREATE ON DATABASE yado FROM yado_hub'" || true
   }
   trap cleanup EXIT
-  ssh root@8.163.21.152 "$PSQL 'GRANT CREATE ON DATABASE yado TO yado_hub'"
-  PG_IP=$(ssh root@8.163.21.152 "docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' yado-postgres-1")
-  ssh -N -o ExitOnForwardFailure=yes -L 15432:"$PG_IP":5432 root@8.163.21.152 &
+  ssh "$SERVER" "$PSQL 'GRANT CREATE ON DATABASE yado TO yado_hub'"
+  PG_IP=$(ssh "$SERVER" "docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' yado-postgres-1")
+  ssh -N -o ExitOnForwardFailure=yes -L 15432:"$PG_IP":5432 "$SERVER" &
   tunnel_pid=$!
   # 等隧道建立；端口被占用时 ssh 会直接退出，这里随之报错
   sleep 3
@@ -305,7 +320,8 @@ hub 只存授权记录（`yado_hub.data_links`：用户、来源 `yadoi`、使�
 ## 日常发布
 
 在 `dev` 开发，合并到 `main` 后 GitHub Actions 自动构建 amd64 镜像、推送 GHCR，
-并经 SSH forced command 触发服务器部署脚本（pull + up -d + 等待健康检查）。
+并经 SSH forced command 先触发美国服务器的部署脚本（pull + up -d + 等待健康检查），成功后再触发广州服务器的；
+美国失败时广州不部署，Bark 通知会写明是哪台失败。
 部署结果的 Bark 通知与 yado_ai 相同，需要时在仓库 Secret 配置 `BARK_DEVICE_KEY`，未配置时跳过。
 
 ## 接入一台跑 agentd 的 Mac
