@@ -272,7 +272,8 @@ hub 部署在两台服务器上，都与其他服务共用（见 `yadoServer/服
    command="/opt/yado/scripts/deploy-yado-hub.sh",no-port-forwarding,no-X11-forwarding,no-agent-forwarding,no-pty <公钥内容>
    ```
    私钥内容填入 GitHub 仓库 Secret `DEPLOY_SSH_KEY`。
-9. **nginx**：把 `deploy/nginx/hub-api.yado1225.top.conf` 放到 `/opt/yado/nginx/conf.d/`，
+9. **nginx**：美国放 `deploy/nginx/hub-api.yado1225.top.conf`，广州放 `deploy/nginx/cn-hub-api.yado1225.top.conf`（两份只差 `server_name`，改动时一起改；
+   限流区定义在 yado_ai 的 `deploy/nginx/00-rate-limit.conf`），放到 `/opt/yado/nginx/conf.d/`，
    `docker exec yado-nginx-1 nginx -t && docker exec yado-nginx-1 nginx -s reload`。
 10. **上线**：合并到 `main` 触发 Actions，或手动 workflow_dispatch。验证：
     ```bash

@@ -84,6 +84,27 @@ jobs:
         id: deploy_cn
         run: ssh -i ~/.ssh/deploy_key "yado@$CN_DEPLOY_HOST" true
 
+      # 容器健康检查只在服务器本机做；这里再从公网各访问一次健康接口，连同 nginx、证书和 DNS 一起确认两台都能用。
+      # 两台都部署成功才会走到这一步。失败不回滚（容器已是新版本），只在通知里提醒去查。
+      - name: 从公网检查两台的健康接口
+        id: public_health
+        env:
+          US_HEALTH_URL: https://hub-api.yado1225.top/health
+          CN_HEALTH_URL: https://cn-hub-api.yado1225.top/health
+        run: |
+          failed=""
+          for url in "$US_HEALTH_URL" "$CN_HEALTH_URL"; do
+            if curl --fail --silent --show-error --output /dev/null \
+              --retry 3 --retry-delay 5 --retry-all-errors \
+              --connect-timeout 10 --max-time 20 "$url"; then
+              echo "$url 正常"
+            else
+              echo "::error::从公网访问 $url 失败"
+              failed="$failed $url"
+            fi
+          done
+          [ -z "$failed" ]
+
       # 成功时两台服务器的 SSH 都已等待容器健康检查通过；构建、推送或部署失败也会走到这里。
       # 取消运行不发送通知。通知渠道故障不得改变部署本身的结果。
       - name: Bark 通知部署结果
@@ -95,6 +116,7 @@ jobs:
           DEPLOY_STATUS: ${{ job.status }}
           US_OUTCOME: ${{ steps.deploy_us.outcome }}
           CN_OUTCOME: ${{ steps.deploy_cn.outcome }}
+          PUBLIC_OUTCOME: ${{ steps.public_health.outcome }}
         run: |
           if [ -z "$BARK_DEVICE_KEY" ]; then
             echo "::warning::未配置 BARK_DEVICE_KEY，跳过 Bark 部署通知。"
@@ -114,7 +136,10 @@ jobs:
 
           if [ "$DEPLOY_STATUS" = "success" ]; then
             TITLE="✅ yado_hub 生产部署成功"
-            DETAIL="美国、大陆两台服务器都已部署完成，容器健康检查通过。"
+            DETAIL="美国、大陆两台服务器都已部署完成，容器健康检查通过，从公网访问两台的健康接口也正常。"
+          elif [ "$PUBLIC_OUTCOME" = "failure" ]; then
+            TITLE="⚠️ yado_hub 已部署，公网访问失败"
+            DETAIL="两台服务器都已部署、容器健康检查通过，但从公网访问健康接口失败（nginx、证书或 DNS），请查看部署日志。"
           elif [ -z "$SERVER" ]; then
             TITLE="❌ yado_hub 生产部署失败"
             DETAIL="构建、镜像推送或部署准备失败，两台服务器都未部署，请查看部署日志。"
