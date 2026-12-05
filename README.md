@@ -238,7 +238,7 @@ hub 部署在两台服务器上，都与其他服务共用（见 `yadoServer/服
 
 两台的 Postgres、Logto、`.env` 各自独立，用户数据互不共享；下面第 4–9 步（建角色、迁移、`.env`、compose、
 部署脚本和 `authorized_keys`、nginx）**每台都要做一遍**。部署公钥两台装同一把，私钥仍只有一个 Secret
-`DEPLOY_SSH_KEY`。广州的 nginx 配置要把 `server_name` 改成 `cn-hub-api.yado1225.top`，广州 `.env` 的
+`DEPLOY_SSH_KEY`。广州的 nginx 用 `deploy/nginx/cn-hub-api.yado1225.top.conf`（见第 9 步），广州 `.env` 的
 `LOGTO_ISSUER` 指向 cn-accounts。
 **两台的数据库角色与迁移（第 4、5 步）都必须在合并到 `main` 之前完成**，否则自动部署后对应那台的容器会起不来。
 
