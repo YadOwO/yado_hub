@@ -12,7 +12,8 @@ import { createLogtoManagementClient } from '../../shared/logto-management.js';
 import { deleteUserFeedbackData } from '../feedback/service.js';
 import { deleteUserDataLinks } from '../links/service.js';
 import { deleteAccountEverywhere, deleteUserFromService, resolveAccountDeletionPlan } from './deletion.js';
-import { collectAccountSummary, type IAccountSummary } from './summary.js';
+import type { AccountSummaryDTO } from './schemas.js';
+import { collectAccountSummary } from './summary.js';
 import {
   AccountDeletionTicketStore,
   sendDeletionEmailCode,
@@ -59,7 +60,7 @@ export function sendAccountVerificationCode(userId: string): Promise<void> {
  * 注销前汇总各产品的数据量：并行调各下游的只读汇总接口，某个下游失败只标那一项，不抛错。
  * 没配置下游服务时返回空列表，不报 503（汇总只是给用户看的参考，真正注销时才要求配置齐全）。
  */
-export function getAccountSummary(userId: string): Promise<IAccountSummary> {
+export function getAccountSummary(userId: string): Promise<AccountSummaryDTO> {
   return collectAccountSummary(env.accountDeletionServices, userId);
 }
 

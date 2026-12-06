@@ -85,3 +85,12 @@ export const AccountSummarySchema = z
     }),
   })
   .openapi('AccountSummary');
+
+/** 注销前汇总里一个下游服务的结果 */
+export type AccountServiceSummaryDTO = z.infer<typeof AccountServiceSummarySchema>;
+
+/** 注销前各产品的数据量汇总 */
+export type AccountSummaryDTO = z.infer<typeof AccountSummarySchema>;
+
+/** 注销前验证身份的凭据，三种方式选一种 */
+export type AccountVerificationRequestDTO = z.infer<typeof AccountVerificationRequestSchema>;

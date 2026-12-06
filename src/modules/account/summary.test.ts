@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it, mock } from 'node:test';
 
 import type { IDownstreamService } from '../../config/account-deletion.js';
-import { collectAccountSummary, fetchServiceSummary, type IServiceSummary } from './summary.js';
+import type { AccountServiceSummaryDTO } from './schemas.js';
+import { collectAccountSummary, fetchServiceSummary } from './summary.js';
 
 /** 测试用的三个下游服务 */
 const SERVICES: IDownstreamService[] = [
@@ -269,7 +270,7 @@ describe('collectAccountSummary', () => {
         'http://yadoi-be:7788': respondWith(500, {}),
       }),
     });
-    const expected: IServiceSummary[] = [
+    const expected: AccountServiceSummaryDTO[] = [
       { service: 'yado-ai', status: 'ok', items: [{ key: 'points_balance', count: 5 }] },
       { service: 'yadoa-be', status: 'unavailable', items: [] },
       { service: 'yadoi-be', status: 'unavailable', items: [] },
