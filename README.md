@@ -213,6 +213,8 @@ hub 只存授权记录（`yado_hub.data_links`：用户、来源 `yadoi`、使�
 - 配置：`DATA_LINK_SOURCES`（见 `.env.example`），逗号分隔，目前只认 `yadoi`，默认空即不开任何联动。来源后端的地址与凭证复用
   `ACCOUNT_DELETION_SERVICES` / `ACCOUNT_DELETION_TOKENS` 里的 `yadoi-be`；打开 `yadoi` 却找不到 `yadoi-be`、或写了不认识 / 重复的来源，服务启动失败。
   dev 配 `yadoi`，线上等芽豆有物上架那天再配。
+- `DATA_LINK_USERS`：能用联动的 Logto 用户 ID，逗号分隔，留空即所有用户。填了之后名单外的用户看到的和没开联动一样（列表为空、授权和取汇总返回 404），
+  取消授权不受限。用于正式打开前先给自己的 TestFlight 账号单独开。
 - 日志只记事件、用户 ID 与来源，不记金额；取汇总失败时记 `data_link_upstream_failed`（服务名、用户 ID、状态码或错误名，不含地址和凭证）。
 
 ## 常用脚本

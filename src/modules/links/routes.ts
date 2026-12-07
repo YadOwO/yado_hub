@@ -7,7 +7,8 @@
  */
 import { createRoute } from '@hono/zod-openapi';
 
-import type { DataLinkSource } from '../../config/data-links.js';
+import type { IDownstreamService } from '../../config/account-deletion.js';
+import { isDataLinkUserAllowed, type DataLinkSource } from '../../config/data-links.js';
 import { env } from '../../config/env.js';
 import { requireAuth } from '../../middleware/auth.js';
 import { dataLinkRateLimit } from '../../middleware/rate-limit.js';
@@ -25,6 +26,17 @@ function logLinkEvent(event: string, userId: string, source: DataLinkSource): vo
   console.log(JSON.stringify({ event, userId, source }));
 }
 
+/** 没有任何来源，给不在 DATA_LINK_USERS 名单里的用户用 */
+const NO_SOURCES: ReadonlyMap<DataLinkSource, IDownstreamService> = new Map();
+
+/**
+ * 当前用户能用的联动来源：DATA_LINK_USERS 名单为空或用户在名单里时就是 DATA_LINK_SOURCES 打开的全部来源，
+ * 否则一个都没有（和没开联动的效果一样）。
+ */
+function sourcesForUser(userId: string): ReadonlyMap<DataLinkSource, IDownstreamService> {
+  return isDataLinkUserAllowed(userId, env.dataLinkUserIds) ? env.dataLinkSources : NO_SOURCES;
+}
+
 /** 列出联动的 OpenAPI 契约 */
 const listLinksRoute = createRoute({
   method: 'get',
@@ -32,7 +44,7 @@ const listLinksRoute = createRoute({
   tags: ['links'],
   summary: '列出数据联动',
   description:
-    '只列出服务端打开的联动来源，每项带当前用户是否已授权；没有打开任何来源时返回 {"links": []}。' +
+    '只列出服务端打开的联动来源，每项带当前用户是否已授权；没有打开任何来源、或服务端配了用户名单而当前用户不在里面时返回 {"links": []}。' +
     'App 据此判断要不要显示联动入口。',
   middleware: [requireAuth, dataLinkRateLimit] as const,
   security: [{ Bearer: [] }],
@@ -112,21 +124,22 @@ const itemValueSummaryRoute = createRoute({
 });
 
 app.openapi(listLinksRoute, async (c) => {
-  const sources = [...env.dataLinkSources.keys()];
-  // 一个来源都没打开时直接返回空列表，不查授权表：线上默认不开联动，这样这个接口不依赖 data_links 表
+  const userId = c.get('userId');
+  const sources = [...sourcesForUser(userId).keys()];
+  // 一个来源都没打开（或用户不在名单里）时直接返回空列表，不查授权表：线上默认不开联动，这样这个接口不依赖 data_links 表
   if (sources.length === 0) {
     return c.json({ links: [] }, 200);
   }
-  const granted = await listGrantedAt(c.get('userId'));
+  const granted = await listGrantedAt(userId);
   return c.json(buildLinkList(sources, granted), 200);
 });
 
 app.openapi(grantLinkRoute, async (c) => {
   const { source } = c.req.valid('param');
-  if (!env.dataLinkSources.has(source)) {
+  const userId = c.get('userId');
+  if (!sourcesForUser(userId).has(source)) {
     throw dataLinkUnavailable();
   }
-  const userId = c.get('userId');
   const grantedAt = await grantLink(userId, source);
   logLinkEvent('data_link_granted', userId, source);
   return c.json(toDataLink(source, grantedAt), 200);
@@ -145,7 +158,7 @@ app.openapi(itemValueSummaryRoute, async (c) => {
   const { source } = c.req.valid('param');
   const userId = c.get('userId');
   const summary = await resolveItemValueSummary(userId, {
-    service: env.dataLinkSources.get(source),
+    service: sourcesForUser(userId).get(source),
     isGranted: (id) => isLinkGranted(id, source),
     fetchSummary: (service, id) => fetchItemValueSummary(service, id),
   });

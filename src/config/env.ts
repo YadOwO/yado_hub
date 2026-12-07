@@ -102,6 +102,11 @@ const envSchema = z.object({
    * 留空表示不开任何联动。写了不认识的来源、重复的来源，或找不到对应服务时启动失败。
    */
   DATA_LINK_SOURCES: z.string().default(''),
+  /**
+   * 能用数据联动的 Logto 用户 ID，逗号分隔。留空表示所有用户都能用；填了就只有这些账号能用，
+   * 其他用户看到的和没开任何来源一样。用于正式打开前先给自己的账号单独开。
+   */
+  DATA_LINK_USERS: z.string().default(''),
 });
 
 /** 只对通过校验的环境变量继续初始化，避免错误配置进入运行阶段 */
@@ -178,6 +183,8 @@ export const env = {
   logtoAppIds: new Set(splitCommaSeparated(raw.LOGTO_APP_IDS)),
   /** 打开的数据联动来源 → 来源后端的下游服务（带地址与机器凭证）；没配时为空 Map。含凭证，不可写入日志 */
   dataLinkSources,
+  /** 能用数据联动的用户 ID 集合；为空表示所有用户都能用 */
+  dataLinkUserIds: new Set(splitCommaSeparated(raw.DATA_LINK_USERS)),
   /**
    * 是否启用开发态免鉴权。
    * 生产环境无论如何配置都为 false，防止误开导致接口裸奔。
