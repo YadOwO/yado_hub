@@ -21,6 +21,7 @@ import {
 } from '../../shared/errors.js';
 import type { ILogtoIdTokenClaims } from '../../shared/logto-jwks.js';
 import type { ILogtoManagementClient } from '../../shared/logto-management.js';
+import type { AccountVerificationRequestDTO } from './schemas.js';
 
 /** 注销票据的请求头名（小写），App 调 DELETE /v1/account 时带上 */
 export const ACCOUNT_DELETION_TICKET_HEADER = 'x-account-deletion-ticket';
@@ -124,10 +125,7 @@ export function isRecentLogin(claims: ILogtoIdTokenClaims, userId: string, nowMs
 }
 
 /** 用户用来证明本人的凭据，三选一 */
-export type IdentityProof =
-  | { method: 'password'; password: string }
-  | { method: 'email_code'; code: string }
-  | { method: 'id_token'; idToken: string };
+export type IdentityProof = AccountVerificationRequestDTO;
 
 /** 注销前发验证码所需的依赖 */
 export interface IEmailCodeDeps {
@@ -153,6 +151,15 @@ function requireLogto(deps: IEmailCodeDeps): ILogtoManagementClient {
     throw serviceNotConfigured();
   }
   return deps.logto;
+}
+
+/** 取用户在 Logto 里的主邮箱；账号没有主邮箱时抛 400 email_unavailable，邮箱验证码的发送和校验共用 */
+async function requirePrimaryEmail(logto: ILogtoManagementClient, userId: string): Promise<string> {
+  const email = await logto.getPrimaryEmail(userId);
+  if (email === null) {
+    throw identityVerificationFailed('email_unavailable');
+  }
+  return email;
 }
 
 /**
@@ -181,10 +188,7 @@ export async function verifyIdentity(
     }
     case 'email_code': {
       const logto = requireLogto(deps);
-      const email = await logto.getPrimaryEmail(userId);
-      if (email === null) {
-        throw identityVerificationFailed('email_unavailable');
-      }
+      const email = await requirePrimaryEmail(logto, userId);
       const result = await logto.verifyEmailVerificationCode(email, proof.code);
       if (result === 'mismatch') {
         throw identityVerificationFailed('code_mismatch');
@@ -217,9 +221,6 @@ export async function verifyIdentity(
  */
 export async function sendDeletionEmailCode(userId: string, deps: IEmailCodeDeps): Promise<void> {
   const logto = requireLogto(deps);
-  const email = await logto.getPrimaryEmail(userId);
-  if (email === null) {
-    throw identityVerificationFailed('email_unavailable');
-  }
+  const email = await requirePrimaryEmail(logto, userId);
   await logto.sendEmailVerificationCode(email);
 }

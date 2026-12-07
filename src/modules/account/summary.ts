@@ -12,6 +12,7 @@ import { z } from '@hono/zod-openapi';
 import type { IDownstreamService } from '../../config/account-deletion.js';
 import { errorName } from '../../shared/errors.js';
 import { requestInternalUserEndpoint } from '../../shared/internal-service.js';
+import type { AccountServiceSummaryDTO, AccountSummaryDTO } from './schemas.js';
 
 /**
  * 每个下游服务汇总接口的超时（毫秒）。
@@ -38,29 +39,6 @@ const DownstreamSummarySchema = z.object({
     .max(DOWNSTREAM_SUMMARY_MAX_ITEMS),
 });
 
-/** 汇总里的一项：某类数据的数量，例如 points_balance 的 120 */
-export interface IAccountSummaryItem {
-  /** 数据类别，由下游约定，例如 points_balance、synced_records、items */
-  key: string;
-  /** 数量，非负整数 */
-  count: number;
-}
-
-/** 一个下游服务的汇总结果 */
-export interface IServiceSummary {
-  /** 服务名，例如 yado-ai；App 靠服务名加 key 对应文案 */
-  service: string;
-  /** ok 表示查到了；unavailable 表示这个服务暂时查不到（失败、超时或响应看不懂），items 为空 */
-  status: 'ok' | 'unavailable';
-  /** 这个服务汇总出的各项数据量 */
-  items: IAccountSummaryItem[];
-}
-
-/** 整个账号的汇总，各服务的顺序与配置一致 */
-export interface IAccountSummary {
-  services: IServiceSummary[];
-}
-
 /** 调下游汇总接口的可选项，测试时注入假 fetch 和更短的超时 */
 export interface IDownstreamSummaryOptions {
   /** 发请求用的 fetch，默认是全局 fetch */
@@ -75,7 +53,7 @@ function logSummaryFailure(service: IDownstreamService, userId: string, reason: 
 }
 
 /** 这个服务暂时查不到的结果 */
-function unavailableSummary(service: IDownstreamService): IServiceSummary {
+function unavailableSummary(service: IDownstreamService): AccountServiceSummaryDTO {
   return { service: service.name, status: 'unavailable', items: [] };
 }
 
@@ -89,7 +67,7 @@ export async function fetchServiceSummary(
   service: IDownstreamService,
   userId: string,
   options: IDownstreamSummaryOptions = {},
-): Promise<IServiceSummary> {
+): Promise<AccountServiceSummaryDTO> {
   const fetchFn = options.fetch ?? fetch;
   const timeoutMs = options.timeoutMs ?? DOWNSTREAM_SUMMARY_TIMEOUT_MS;
   let status: number;
@@ -135,7 +113,7 @@ export async function collectAccountSummary(
   services: readonly IDownstreamService[],
   userId: string,
   options: IDownstreamSummaryOptions = {},
-): Promise<IAccountSummary> {
+): Promise<AccountSummaryDTO> {
   const results = await Promise.all(services.map((service) => fetchServiceSummary(service, userId, options)));
   return {
     services: results
