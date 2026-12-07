@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
 import type { IDownstreamService } from './account-deletion.js';
-import { DATA_LINK_SOURCE_SERVICES, parseDataLinkSources } from './data-links.js';
+import { DATA_LINK_SOURCE_SERVICES, isDataLinkUserAllowed, parseDataLinkSources } from './data-links.js';
 
 /** 测试用的下游服务，含 yadoi 对应的 yadoi-be */
 const SERVICES: IDownstreamService[] = [
@@ -61,5 +61,18 @@ describe('parseDataLinkSources', () => {
       assert.ok(!message.includes(service.token));
     }
     assert.match(parseError('yadoi', []), /yadoi-be/);
+  });
+});
+
+describe('isDataLinkUserAllowed', () => {
+  it('名单为空时所有用户都能用', () => {
+    assert.equal(isDataLinkUserAllowed('user-a', new Set()), true);
+  });
+
+  it('名单不为空时只有名单里的用户能用', () => {
+    const allowed = new Set(['user-a', 'user-b']);
+    assert.equal(isDataLinkUserAllowed('user-a', allowed), true);
+    assert.equal(isDataLinkUserAllowed('user-b', allowed), true);
+    assert.equal(isDataLinkUserAllowed('user-c', allowed), false);
   });
 });

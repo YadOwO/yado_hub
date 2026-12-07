@@ -63,3 +63,16 @@ export function parseDataLinkSources(value: string, services: readonly IDownstre
   }
   return { ok: true, sources };
 }
+
+/**
+ * 判断某个用户能不能用数据联动。
+ *
+ * DATA_LINK_USERS 名单为空时所有用户都能用（只看 DATA_LINK_SOURCES 开没开）；名单不为空时只有名单里的用户能用，
+ * 用来在正式打开前先给自己的 TestFlight 账号单独开。名单外的用户看到的效果和没开任何来源一样。
+ *
+ * @param userId 当前用户的 Logto 用户 ID
+ * @param allowedUserIds DATA_LINK_USERS 解析出的用户 ID 集合
+ */
+export function isDataLinkUserAllowed(userId: string, allowedUserIds: ReadonlySet<string>): boolean {
+  return allowedUserIds.size === 0 || allowedUserIds.has(userId);
+}
