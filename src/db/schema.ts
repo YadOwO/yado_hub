@@ -13,6 +13,7 @@ import { sql } from 'drizzle-orm';
 import {
   bigint,
   check,
+  date,
   index,
   jsonb,
   pgSchema,
@@ -234,6 +235,38 @@ export const dataLinks = yadoHubSchema.table(
   (table) => [primaryKey({ columns: [table.userId, table.source, table.target, table.scope] })],
 );
 
+/** 汇率表的来源：frankfurter 直接从 Frankfurter 取，mirror 从另一台 hub 的汇率接口取 */
+export const EXCHANGE_RATE_SOURCES = ['frankfurter', 'mirror'] as const;
+
+/** 汇率表的来源 */
+export type ExchangeRateSource = (typeof EXCHANGE_RATE_SOURCES)[number];
+
+/**
+ * 汇率快照：hub 定时取回的整张汇率表，给芽豆资产记外币账时折算用；公开数据，不含任何用户信息。
+ *
+ * 每个（基准货币, 数据日期）一行并保留历史，同一数据日期再次取到时覆盖汇率、来源与取到的时刻。
+ * 汇率存成「货币代码 → 十进制字符串」（1 单位基准货币 = 多少该货币），不存 JSON number，避免浮点数来回转换走样。
+ */
+export const exchangeRateSnapshots = yadoHubSchema.table(
+  'exchange_rate_snapshots',
+  {
+    /** 基准货币，目前固定为 USD */
+    base: text('base').notNull(),
+    /** 数据日期：这张表里各汇率的日期中最新的那个 */
+    date: date('date', { mode: 'string' }).notNull(),
+    /** 货币代码 → 十进制字符串，含基准货币自己（"1"） */
+    rates: jsonb('rates').$type<Record<string, string>>().notNull(),
+    /** 这张表是从哪里取到的 */
+    source: text('source', { enum: EXCHANGE_RATE_SOURCES }).notNull(),
+    /** hub 取到这张表的时刻；定时任务据此判断要不要重新取 */
+    fetchedAt: timestamp('fetched_at', { withTimezone: true }).notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.base, table.date] }),
+    check('exchange_rate_snapshots_source_check', sql`${table.source} in ('frankfurter', 'mirror')`),
+  ],
+);
+
 /**
  * 已停用：以前的 24 小时注销墓碑（只存 userId 的 sha256 和过期时间），已由上面的永久注销名单 deleted_users 取代，代码不再读写。
  *
@@ -267,6 +300,9 @@ export type DeletedUserRow = typeof deletedUsers.$inferSelect;
 
 /** 数据联动授权行 */
 export type DataLinkRow = typeof dataLinks.$inferSelect;
+
+/** 汇率快照行 */
+export type ExchangeRateSnapshotRow = typeof exchangeRateSnapshots.$inferSelect;
 
 /**
  * 指令状态：pending 等 Mac 取走，sent 已送到 Mac 等结果，succeeded / failed 已执行，

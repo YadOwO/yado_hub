@@ -61,6 +61,8 @@ modules/<功能>/routes.ts         用户端路由，挂在 /v1/<功能> 下，�
 modules/<功能>/admin-routes.ts   管理端路由，由 modules/admin 挂到 /v1/admin/<功能>
 modules/admin/index.ts          管理端汇总与管理入口状态，可以引用各功能的 service
 modules/links/                  数据联动 /v1/links：用户授权记录（data_links），授权后用 ACCOUNT_DELETION_* 里对应服务的机器凭证调来源后端的内部汇总接口；路径用 {source}/{target}，不按 {product}
+modules/exchange-rates/         汇率 GET /v1/exchange-rates/latest：公开接口（不登录），定时任务（refresh.ts）每 6 小时检查、超过 12 小时就从
+                                Frankfurter 重新取（sources.ts），取不到时用 EXCHANGE_RATES_MIRROR_URL（另一台 hub）；整表存 exchange_rate_snapshots
 modules/account/                注销账号 DELETE /v1/account：各 App 注销只调这里，hub 编排「注销名单 → 各功能数据 → 各下游服务的
                                 内部删除接口 → 删 Logto 用户」（deletion.ts），可以引用各功能的 service；注销前验证身份、发一次性注销票据
                                 （verification.ts），注销前数据汇总（summary.ts，并行调各下游的 GET /internal/v1/users/{userId}/summary）
@@ -93,6 +95,8 @@ middleware/                     请求级横切逻辑（鉴权、管理员、限
   会造成接口绕过鉴权。
 - 例外：`/v1/agents` 下的同步接口只给 Mac 上的 agentd 调用，挂 `requireMachine`（机器凭证），不挂 Logto
   鉴权。凭证只在 `AGENT_MACHINE_TOKENS` 存 sha256；不要把其他接口挂到机器凭证上。
+- 例外：`/v1/exchange-rates` 下是公开的汇率数据，不含任何用户数据，不挂鉴权（没登录、离线模式的用户也要记外币账）；
+  不要往这个模块里加按用户读写的接口。
 - `requireAuth` 会拒绝注销名单（`yado_hub.deleted_users`）里的用户；只有 `/v1/account` 下的注销相关接口（`DELETE /v1/account`、
   注销前验证身份、注销前数据汇总）用 `requireAuthIncludingDeleted`，使注销中途失败的用户可以重新验证并重试。
   注销的步骤失败要立即停下并返回错误，不要吞掉错误继续删 Logto 用户。

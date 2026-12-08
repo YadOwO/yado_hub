@@ -40,6 +40,8 @@ export const ErrorCode = {
   DataLinkUnavailable: 'DATA_LINK_UNAVAILABLE',
   /** 向来源产品后端取汇总数失败：请求出错、超时或响应不合契约 */
   DataLinkUpstreamFailed: 'DATA_LINK_UPSTREAM_FAILED',
+  /** hub 还没取到过任何一张汇率表（刚部署、数据源和镜像都取不到） */
+  ExchangeRatesUnavailable: 'EXCHANGE_RATES_UNAVAILABLE',
   Internal: 'INTERNAL_ERROR',
 } as const;
 
@@ -165,6 +167,10 @@ export const dataLinkUnavailable = (): AppError =>
 /** 向来源产品后端取汇总数失败（请求出错、超时或响应不合契约）时返回 502；message 不带内部地址 */
 export const dataLinkUpstreamFailed = (): AppError =>
   new AppError(502, ErrorCode.DataLinkUpstreamFailed, '获取联动数据失败，请稍后重试');
+
+/** hub 一张汇率表都还没取到时返回 503；App 继续用本机缓存的汇率，稍后再取 */
+export const exchangeRatesUnavailable = (): AppError =>
+  new AppError(503, ErrorCode.ExchangeRatesUnavailable, '汇率暂不可用，请稍后重试');
 
 /** 从捕获的异常中取出可安全写入日志的错误名，不带 message（message 里可能有地址等内部细节） */
 export function errorName(error: unknown): string {

@@ -50,6 +50,13 @@
       "when": 1795513546244,
       "tag": "0006_data_links",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1796739794167,
+      "tag": "0007_exchange_rates",
+      "breakpoints": true
     }
   ]
 }

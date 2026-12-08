@@ -7,6 +7,8 @@ OpenAPI 契约。
 - 当前功能：
   - 意见反馈，设计见 [意见反馈设计](./docs/feedback-design.md)。
   - 注销账号：所有芽豆 App 共用一个 Logto 账号，注销统一由 hub 编排，删完各服务的数据后再删 Logto 用户，见下文「注销账号」。
+  - 汇率：公开的 `GET /v1/exchange-rates/latest`，给芽豆资产记外币账折算用，不用登录。数据来自 [Frankfurter](https://frankfurter.dev)（免费、可商用、不要求署名），
+    hub 定时取回存库，见下文「汇率」。
   - Agent 管理：Mac 上的 agentd（[yado_agents](../yado_agents)）每分钟来问一次有没有指令，有变化或每小时把状态摘要同步上来，管理端看运行结果、
     改实例与设置都经这里转成指令交给 agentd 执行。hub 不跑流程，只存摘要（不存代码、diff、模型原始输出）。
 - 数据放在 `yado` 库的 `yado_hub` schema；用户只以 Logto 用户 ID 标识，不存昵称、邮箱等资料。
@@ -39,6 +41,12 @@ src/
     │   ├── summary.ts          注销前各产品数据量汇总：并行调各下游的只读 summary 接口（可单独测试）
     │   ├── service.ts          把编排、验证、汇总接上配置、数据库与 Logto
     │   └── routes.ts           路由
+    ├── exchange-rates/         汇率 /v1/exchange-rates（公开）
+    │   ├── schemas.ts          响应契约，Frankfurter 与备用来源响应的校验 schema
+    │   ├── sources.ts          取 Frankfurter、失败时取备用来源，过滤成只含法币的表并校验（不依赖数据库与环境变量，可单独测试）
+    │   ├── refresh.ts          定时刷新：每 6 小时检查，超过 12 小时就重新取（不依赖数据库，可单独测试）
+    │   ├── service.ts          汇率快照（exchange_rate_snapshots）读写、内存缓存，把定时刷新接上配置与数据库
+    │   └── routes.ts           GET /v1/exchange-rates/latest
     ├── links/                  数据联动 /v1/links：授权记录与向来源后端取汇总
     │   ├── schemas.ts          请求与响应契约，来源后端响应的校验 schema
     │   ├── summary.ts          取汇总、判断能不能取、拼联动列表（不依赖数据库与环境变量，可单独测试）
@@ -72,6 +80,12 @@ pnpm run dev
 服务地址 `http://localhost:7791`，健康检查 `/health`，接口文档 `/openapi.json`。
 
 ## 接口
+
+公开（不用登录）：
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/v1/exchange-rates/latest` | 最新汇率表（USD 为基准，汇率是十进制字符串），带 `Cache-Control: public, max-age=3600`，见下文「汇率」 |
 
 用户端（必须登录，`{product}` 为 `yadoa` / `yadoi`）：
 
@@ -132,6 +146,7 @@ agentd 用（机器凭证，不是 Logto 登录）：
 | 502 | `ACCOUNT_DELETION_FAILED` | 注销的某一步失败，`details.step` 是下游服务名或 `logto`；App 直接重试 |
 | 502 | `IDENTITY_VERIFICATION_UNAVAILABLE` | 注销前验证身份时调 Logto 失败（网络、超时、没预期的响应），可稍后重试 |
 | 502 | `DATA_LINK_UPSTREAM_FAILED` | 向来源后端取汇总失败、超过 5 秒或响应不合契约 |
+| 503 | `EXCHANGE_RATES_UNAVAILABLE` | hub 一张汇率表都还没取到（刚部署、Frankfurter 和备用来源都取不到），App 用本机缓存的汇率 |
 | 503 | `SERVICE_NOT_CONFIGURED` | 注销所需的配置缺失（Logto M2M 凭证、下游服务列表，或用重新登录验证但 `LOGTO_APP_IDS` 为空），什么都没动 |
 
 ## 注销账号
@@ -216,6 +231,23 @@ hub 只存授权记录（`yado_hub.data_links`：用户、来源 `yadoi`、使�
 - `DATA_LINK_USERS`：能用联动的 Logto 用户 ID，逗号分隔，留空即所有用户。填了之后名单外的用户看到的和没开联动一样（列表为空、授权和取汇总返回 404），
   取消授权不受限。用于正式打开前先给自己的 TestFlight 账号单独开。
 - 日志只记事件、用户 ID 与来源，不记金额；取汇总失败时记 `data_link_upstream_failed`（服务名、用户 ID、状态码或错误名，不含地址和凭证）。
+
+## 汇率
+
+芽豆资产记外币账时用的汇率。数据来自 Frankfurter v2（`GET https://api.frankfurter.dev/v2/rates?base=USD`），免费、可商用、不要求署名；
+不要换成 open.er-api.com（条款禁止转发）或 fawazahmed0。
+
+- `GET /v1/exchange-rates/latest`：不用登录，返回 `{ date, base: "USD", rates, updatedAt }`。`rates` 是「1 USD = 多少该货币」的十进制字符串，
+  含 `"USD": "1"`，只有 ISO 4217 法币（Node `Intl.supportedValuesOf('currency')` 认得的三字母代码，去掉 XAU、XAG、XPT、XPD、XDR 等非法币；
+  XOF、XAF、XPF、XCD 这类保留），不含加密货币。`date` 是数据日期（各汇率日期里最新的），`updatedAt` 是 hub 取到这张表的时刻。
+  一张表都没取到时返回 503 `EXCHANGE_RATES_UNAVAILABLE`。
+- 定时刷新在进程内：启动 15 秒后检查一次，之后每 6 小时检查一次，最近一次取到超过 12 小时才重新取。失败只记日志
+  （`exchange_rates_source_failed`、`exchange_rates_refresh_failed`），下一轮再试，不影响服务。多实例时各自去取，结果写到同一行。
+- 校验：逐行校验、坏行跳过；整表少于 100 种货币，或缺 EUR、CNY、JPY、GBP、TWD、HKD 任何一种，整表不收。
+- 存储：`yado_hub.exchange_rate_snapshots`，每个（基准货币, 数据日期）一行并保留历史，同一天再取到时覆盖。
+- 备用来源 `EXCHANGE_RATES_MIRROR_URL`：另一台 hub 的 `/v1/exchange-rates/latest` 完整地址，只在取 Frankfurter 失败时用。
+  给连不上境外站点的广州服务器配美国 hub 的地址；美国服务器不配。
+- 应用层没有按 IP 的限流（现有限流都按用户），靠 nginx 按 IP 的 `limit_req zone=yado_api`（每 IP 每秒 20 次）与 hub 的内存缓存（10 分钟）兜底。
 
 ## 常用脚本
 

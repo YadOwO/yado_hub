@@ -13,13 +13,18 @@ import { parseDataLinkSources, type DataLinkSource } from './data-links.js';
 loadDotenv({ quiet: true });
 
 /**
- * 可选的非空字符串。.env 里写成 `KEY=` 会得到空字符串，这里把空字符串（含只有空白）视为未配置，
- * 避免留空的可选配置让服务启动失败。
+ * 把空字符串（含只有空白）换成 undefined。.env 里写成 `KEY=` 会得到空字符串，可选配置都先过这一步，
+ * 视为未配置，避免留空的可选配置让服务启动失败。
  */
-const optionalNonEmptyString = z.preprocess(
-  (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
-  z.string().trim().min(1).optional(),
-);
+function blankToUndefined(value: unknown): unknown {
+  return typeof value === 'string' && value.trim() === '' ? undefined : value;
+}
+
+/** 可选的非空字符串，留空视为未配置 */
+const optionalNonEmptyString = z.preprocess(blankToUndefined, z.string().trim().min(1).optional());
+
+/** 可选的 http(s) 地址，留空视为未配置；写了但不是合法地址时启动失败 */
+const optionalHttpUrl = z.preprocess(blankToUndefined, z.url({ protocol: /^https?$/ }).trim().optional());
 
 /** 启动时校验配置并补齐默认值 */
 const envSchema = z.object({
@@ -107,6 +112,12 @@ const envSchema = z.object({
    * 其他用户看到的和没开任何来源一样。用于正式打开前先给自己的账号单独开。
    */
   DATA_LINK_USERS: z.string().default(''),
+
+  /**
+   * 汇率的备用来源：另一台 hub 的 `GET /v1/exchange-rates/latest` 完整地址。只在直接取 Frankfurter 失败时才用，
+   * 给连不上境外站点的广州服务器配，例如 `https://hub-api.yado1225.top/v1/exchange-rates/latest`；留空表示没有备用来源。
+   */
+  EXCHANGE_RATES_MIRROR_URL: optionalHttpUrl,
 });
 
 /** 只对通过校验的环境变量继续初始化，避免错误配置进入运行阶段 */
