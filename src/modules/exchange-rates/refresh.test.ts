@@ -165,6 +165,56 @@ describe('startRefreshScheduler', () => {
     }
   });
 
+  it('检查失败后隔 retryDelayMs 重试，不等下一个间隔', async () => {
+    const { calls, deps } = fakeDeps({
+      latestFetchedAt: null,
+      fetchTable: () => Promise.reject(new ExchangeRateSourceError('http_503')),
+    });
+    const stop = startRefreshScheduler(deps, { initialDelayMs: 1_000, intervalMs: 10_000, retryDelayMs: 3_000 });
+    try {
+      mock.timers.tick(1_000);
+      await flush();
+      assert.equal(calls.filter((call) => call === 'latestFetchedAt').length, 1);
+      mock.timers.tick(3_000);
+      await flush();
+      assert.equal(calls.filter((call) => call === 'latestFetchedAt').length, 2);
+    } finally {
+      stop();
+    }
+  });
+
+  it('检查成功时不安排重试', async () => {
+    const { calls, deps } = fakeDeps({ latestFetchedAt: NOW });
+    const stop = startRefreshScheduler(deps, { initialDelayMs: 1_000, intervalMs: 10_000, retryDelayMs: 3_000 });
+    try {
+      mock.timers.tick(1_000);
+      await flush();
+      mock.timers.tick(3_000);
+      await flush();
+      assert.equal(calls.filter((call) => call === 'latestFetchedAt').length, 1);
+    } finally {
+      stop();
+    }
+  });
+
+  it('检查失败后停止：不再重试', async () => {
+    const { calls, deps } = fakeDeps({
+      latestFetchedAt: null,
+      fetchTable: () => Promise.reject(new ExchangeRateSourceError('http_503')),
+    });
+    const stop = startRefreshScheduler(deps, { initialDelayMs: 1_000, intervalMs: 10_000, retryDelayMs: 3_000 });
+    try {
+      mock.timers.tick(1_000);
+      await flush();
+      stop();
+      mock.timers.tick(100_000);
+      await flush();
+      assert.equal(calls.filter((call) => call === 'latestFetchedAt').length, 1);
+    } finally {
+      stop();
+    }
+  });
+
   it('停止后不再检查', async () => {
     const { calls, deps } = fakeDeps({ latestFetchedAt: NOW });
     const stop = startRefreshScheduler(deps, { initialDelayMs: 1_000, intervalMs: 10_000 });

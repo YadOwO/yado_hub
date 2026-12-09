@@ -242,7 +242,7 @@ hub 只存授权记录（`yado_hub.data_links`：用户、来源 `yadoi`、使�
   XOF、XAF、XPF、XCD 这类保留），不含加密货币。`date` 是数据日期（各汇率日期里最新的），`updatedAt` 是 hub 取到这张表的时刻。
   一张表都没取到时返回 503 `EXCHANGE_RATES_UNAVAILABLE`。
 - 定时刷新在进程内：启动 15 秒后检查一次，之后每 6 小时检查一次，最近一次取到超过 12 小时才重新取。失败只记日志
-  （`exchange_rates_source_failed`、`exchange_rates_refresh_failed`），下一轮再试，不影响服务。多实例时各自去取，结果写到同一行。
+  （`exchange_rates_source_failed`、`exchange_rates_refresh_failed`），失败后约 10 分钟重试，不影响服务。多实例时各自去取，结果写到同一行。
 - 校验：逐行校验、坏行跳过；整表少于 100 种货币，或缺 EUR、CNY、JPY、GBP、TWD、HKD 任何一种，整表不收。
 - 存储：`yado_hub.exchange_rate_snapshots`，每个（基准货币, 数据日期）一行并保留历史，同一天再取到时覆盖。
 - 备用来源 `EXCHANGE_RATES_MIRROR_URL`：另一台 hub 的 `/v1/exchange-rates/latest` 完整地址，只在取 Frankfurter 失败时用。
