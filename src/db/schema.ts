@@ -209,9 +209,9 @@ export const deletedUsers = yadoHubSchema.table('deleted_users', {
 
 /**
  * 数据联动授权：用户同意「把 source 产品里的某类汇总数提供给 target 产品」的记录，目前只有
- * 芽豆有物（yadoi）→ 芽豆资产（yadoa）的物品估值汇总（scope = item_value_summary）。
+ * 芽豆有物（yadoi）→ 芽豆账本（yadoa）的物品估值汇总（scope = item_value_summary）。
  *
- * 只存授权关系，不存任何汇总数据；汇总数在用户打开芽豆资产时由 hub 用机器凭证向来源产品后端现取。
+ * 只存授权关系，不存任何汇总数据；汇总数在用户打开芽豆账本时由 hub 用机器凭证向来源产品后端现取。
  * 取消授权只记 revoked_at、不删行，同一主键再次授权时清掉 revoked_at 并重置 granted_at；
  * 用户注销时物理删除这个用户的全部行（见 modules/account）。
  * source、target、scope 以后会增加，合法值由 Zod 把关，不加 check 约束。
@@ -242,7 +242,7 @@ export const EXCHANGE_RATE_SOURCES = ['frankfurter', 'mirror'] as const;
 export type ExchangeRateSource = (typeof EXCHANGE_RATE_SOURCES)[number];
 
 /**
- * 汇率快照：hub 定时取回的整张汇率表，给芽豆资产记外币账时折算用；公开数据，不含任何用户信息。
+ * 汇率快照：hub 定时取回的整张汇率表，给芽豆账本记外币账时折算用；公开数据，不含任何用户信息。
  *
  * 每个（基准货币, 数据日期）一行并保留历史，同一数据日期再次取到时覆盖汇率、来源与取到的时刻。
  * 汇率存成「货币代码 → 十进制字符串」（1 单位基准货币 = 多少该货币），不存 JSON number，避免浮点数来回转换走样。

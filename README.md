@@ -7,7 +7,7 @@ OpenAPI 契约。
 - 当前功能：
   - 意见反馈，设计见 [意见反馈设计](./docs/feedback-design.md)。
   - 注销账号：所有芽豆 App 共用一个 Logto 账号，注销统一由 hub 编排，删完各服务的数据后再删 Logto 用户，见下文「注销账号」。
-  - 汇率：公开的 `GET /v1/exchange-rates/latest`，给芽豆资产记外币账折算用，不用登录。数据来自 [Frankfurter](https://frankfurter.dev)（免费、可商用、不要求署名），
+  - 汇率：公开的 `GET /v1/exchange-rates/latest`，给芽豆账本记外币账折算用，不用登录。数据来自 [Frankfurter](https://frankfurter.dev)（免费、可商用、不要求署名），
     hub 定时取回存库，见下文「汇率」。
   - Agent 管理：Mac 上的 agentd（[yado_agents](../yado_agents)）每分钟来问一次有没有指令，有变化或每小时把状态摘要同步上来，管理端看运行结果、
     改实例与设置都经这里转成指令交给 agentd 执行。hub 不跑流程，只存摘要（不存代码、diff、模型原始输出）。
@@ -100,7 +100,7 @@ pnpm run dev
 | POST | `/v1/account/verification` | 注销前验证身份：密码、邮箱验证码或重新登录的 ID token 三选一，通过后返回 10 分钟有效的注销票据 |
 | DELETE | `/v1/account` | 注销账号：必须带 `X-Account-Deletion-Ticket`；删除各服务的数据和 Logto 用户，可重复调用，见下文「注销账号」 |
 | GET | `/v1/links` | 数据联动列表：只列 `DATA_LINK_SOURCES` 里打开的来源，每项带是否已授权；没配时 `{"links": []}`，见下文「数据联动」 |
-| PUT | `/v1/links/yadoi/yadoa` | 授权芽豆有物给芽豆资产提供物品购入价汇总；可重复调用 |
+| PUT | `/v1/links/yadoi/yadoa` | 授权芽豆有物给芽豆账本提供物品购入价汇总；可重复调用 |
 | DELETE | `/v1/links/yadoi/yadoa` | 取消授权；可重复调用，来源没开也能取消 |
 | GET | `/v1/links/yadoi/yadoa/item-value-summary` | 取汇总：在用、退役物品的购入价合计与件数，加 `fetchedAt` |
 
@@ -217,7 +217,7 @@ SELECT user_id, deleted_at FROM yado_hub.deleted_users WHERE completed_at IS NUL
 
 ## 数据联动
 
-用户在芽豆资产里主动授权后，hub 用机器凭证向芽豆有物的后端（yadoi-be）要这个用户的物品购入价汇总，芽豆资产在账户页显示「物品估值」。
+用户在芽豆账本里主动授权后，hub 用机器凭证向芽豆有物的后端（yadoi-be）要这个用户的物品购入价汇总，芽豆账本在账户页显示「物品估值」。
 hub 只存授权记录（`yado_hub.data_links`：用户、来源 `yadoi`、使用方 `yadoa`、范围 `item_value_summary`、授权与取消时刻），
 不存任何汇总数；每次取汇总都现向来源后端要。接口路径用 `{source}/{target}`，不是 `{product}`，路径参数不在 `yadoi` / `yadoa` 里返回 400。
 
@@ -234,7 +234,7 @@ hub 只存授权记录（`yado_hub.data_links`：用户、来源 `yadoi`、使�
 
 ## 汇率
 
-芽豆资产记外币账时用的汇率。数据来自 Frankfurter v2（`GET https://api.frankfurter.dev/v2/rates?base=USD`），免费、可商用、不要求署名；
+芽豆账本记外币账时用的汇率。数据来自 Frankfurter v2（`GET https://api.frankfurter.dev/v2/rates?base=USD`），免费、可商用、不要求署名；
 不要换成 open.er-api.com（条款禁止转发）或 fawazahmed0。
 
 - `GET /v1/exchange-rates/latest`：不用登录，返回 `{ date, base: "USD", rates, updatedAt }`。`rates` 是「1 USD = 多少该货币」的十进制字符串，

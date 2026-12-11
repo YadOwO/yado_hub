@@ -27,7 +27,7 @@ export const EXCHANGE_RATES_FETCH_TIMEOUT_MS = 15_000;
 /** 一张表至少要有这么多种货币（含 USD）才收下；Frankfurter 正常有 150 多种法币，少太多说明数据源出了问题 */
 export const MIN_CURRENCY_COUNT = 100;
 
-/** 一张表必须有的货币：芽豆资产用户最常用的几种，缺任何一种都不收 */
+/** 一张表必须有的货币：芽豆账本用户最常用的几种，缺任何一种都不收 */
 export const CORE_CURRENCY_CODES: readonly string[] = ['EUR', 'CNY', 'JPY', 'GBP', 'TWD', 'HKD'];
 
 /** Node 的 ICU 认得的 ISO 4217 货币代码；不在里面的（加密货币、CNH、GGP 这类非 ISO 代码）一律不要 */
