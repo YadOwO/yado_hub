@@ -314,7 +314,7 @@ export const AgentIdeaSchema = z
   .object({
     id: z.number().int().openapi({ description: 'agentd 本地的想法 ID，页面上显示为 I<id>' }),
     instanceId: z.string(),
-    product: z.string().openapi({ description: '产品名，例如 芽豆资产' }),
+    product: z.string().openapi({ description: '产品名，例如 芽豆账本' }),
     runId: z.string().openapi({ description: '提出它的那次运行' }),
     title: z.string().max(IDEA_TEXT_MAX),
     why: z.string().max(IDEA_TEXT_MAX).openapi({ description: '为什么值得做' }),

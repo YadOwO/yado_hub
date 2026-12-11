@@ -2,7 +2,7 @@
  * 数据联动的用户端路由，挂在 /v1/links 下。
  *
  * 用户授权后，hub 用来源产品后端的机器凭证（取自 ACCOUNT_DELETION_* 里对应的服务）向它要一份汇总数，
- * 目前只有芽豆有物（yadoi）→ 芽豆资产（yadoa）的物品估值汇总。路径用 {source}/{target}，不按 {product}。
+ * 目前只有芽豆有物（yadoi）→ 芽豆账本（yadoa）的物品估值汇总。路径用 {source}/{target}，不按 {product}。
  * 必须登录并按用户限流；只能读写当前用户自己的授权。日志只记事件、用户 ID 与来源，不记金额。
  */
 import { createRoute } from '@hono/zod-openapi';

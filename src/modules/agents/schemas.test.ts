@@ -163,29 +163,29 @@ describe('agent 同步与指令的 schema', () => {
       AgentCommandInputSchema.safeParse({ type: 'instance.update', payload: { id: 'explore-yado-code', products } }).success;
     assert.equal(
       update([
-        { name: '芽豆资产', ideaLimit: 5 },
+        { name: '芽豆账本', ideaLimit: 5 },
         { name: '芽豆有物', ideaLimit: 3 },
       ]),
       true,
     );
     assert.equal(
       update([
-        { name: '芽豆资产', ideaLimit: 5 },
-        { name: '芽豆资产', ideaLimit: 3 },
+        { name: '芽豆账本', ideaLimit: 5 },
+        { name: '芽豆账本', ideaLimit: 3 },
       ]),
       false,
     );
-    assert.equal(update([{ name: '芽豆资产', ideaLimit: 11 }]), false);
-    assert.equal(update([{ name: '芽豆资产', ideaLimit: 0 }]), false);
+    assert.equal(update([{ name: '芽豆账本', ideaLimit: 11 }]), false);
+    assert.equal(update([{ name: '芽豆账本', ideaLimit: 0 }]), false);
     assert.equal(update([{ name: '', ideaLimit: 3 }]), false);
-    assert.equal(update([{ name: '芽豆资产', ideaLimit: 3, repos: ['yadoA'] }]), false);
+    assert.equal(update([{ name: '芽豆账本', ideaLimit: 3, repos: ['yadoA'] }]), false);
   });
 
   it('旧版 agentd 上传的想法没有 implementRunId 时按 null 处理', () => {
     const idea = {
       id: 3,
       instanceId: 'explore-yado-code',
-      product: '芽豆资产',
+      product: '芽豆账本',
       runId: '20261108-120000-abcd',
       title: '导出 CSV',
       why: '用户要',

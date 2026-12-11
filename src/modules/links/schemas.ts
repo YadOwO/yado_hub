@@ -8,7 +8,7 @@ import { z } from '@hono/zod-openapi';
 
 import { DATA_LINK_SOURCES_SUPPORTED } from '../../config/data-links.js';
 
-/** 联动的使用方产品代号：目前只有芽豆资产 */
+/** 联动的使用方产品代号：目前只有芽豆账本 */
 export const DATA_LINK_TARGET = 'yadoa' as const;
 
 /** 联动的数据范围：芽豆有物物品的购入价汇总 */
