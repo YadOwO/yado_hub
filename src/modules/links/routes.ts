@@ -7,15 +7,13 @@
  */
 import { createRoute } from '@hono/zod-openapi';
 
-import type { IDownstreamService } from '../../config/account-deletion.js';
-import { isDataLinkUserAllowed, type DataLinkSource } from '../../config/data-links.js';
-import { env } from '../../config/env.js';
+import type { DataLinkSource } from '../../config/data-links.js';
 import { requireAuth } from '../../middleware/auth.js';
 import { dataLinkRateLimit } from '../../middleware/rate-limit.js';
 import { dataLinkUnavailable } from '../../shared/errors.js';
 import { createApp, jsonError } from '../../shared/openapi.js';
 import { DataLinkListSchema, DataLinkSchema, LinkedItemValueSummarySchema, LinkParamsSchema } from './schemas.js';
-import { grantLink, isLinkGranted, listGrantedAt, revokeLink } from './service.js';
+import { grantLink, isLinkGranted, listGrantedAt, revokeLink, sourcesForUser } from './service.js';
 import { buildLinkList, fetchItemValueSummary, resolveItemValueSummary, toDataLink } from './summary.js';
 
 /** 数据联动子应用 */
@@ -24,17 +22,6 @@ const app = createApp();
 /** 记一条联动事件日志：只有事件名、用户 ID 与来源 */
 function logLinkEvent(event: string, userId: string, source: DataLinkSource): void {
   console.log(JSON.stringify({ event, userId, source }));
-}
-
-/** 没有任何来源，给不在 DATA_LINK_USERS 名单里的用户用 */
-const NO_SOURCES: ReadonlyMap<DataLinkSource, IDownstreamService> = new Map();
-
-/**
- * 当前用户能用的联动来源：DATA_LINK_USERS 名单为空或用户在名单里时就是 DATA_LINK_SOURCES 打开的全部来源，
- * 否则一个都没有（和没开联动的效果一样）。
- */
-function sourcesForUser(userId: string): ReadonlyMap<DataLinkSource, IDownstreamService> {
-  return isDataLinkUserAllowed(userId, env.dataLinkUserIds) ? env.dataLinkSources : NO_SOURCES;
 }
 
 /** 列出联动的 OpenAPI 契约 */

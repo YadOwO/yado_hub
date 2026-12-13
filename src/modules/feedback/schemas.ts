@@ -7,6 +7,7 @@ import { z } from '@hono/zod-openapi';
 
 import { PRODUCT_CODES } from '../../config/products.js';
 import { FEEDBACK_DIAGNOSTIC_KINDS, FEEDBACK_SENDERS, FEEDBACK_TICKET_STATUSES } from '../../db/schema.js';
+import { NextBeforeSchema, PageQuerySchema } from '../../shared/pagination.js';
 
 /** 单条消息正文的最大长度 */
 export const MESSAGE_MAX_LENGTH = 1000;
@@ -47,17 +48,6 @@ export const ProductParamsSchema = z.object({
 export const IdParamsSchema = z.object({
   id: z.uuid().openapi({ param: { name: 'id', in: 'path' }, description: '对话或反馈单 ID' }),
 });
-
-/** 「before 游标 + limit」分页的查询参数 */
-export const PageQuerySchema = z.object({
-  before: z.coerce.number().int().positive().optional().openapi({
-    description: '上一页返回的 nextBefore，只返回比它旧的数据；不传表示从最新开始',
-  }),
-  limit: z.coerce.number().int().min(1).max(100).default(30).openapi({ description: '每页条数，默认 30，最多 100' }),
-});
-
-/** 下一页游标 */
-const NextBeforeSchema = z.number().int().nullable().openapi({ description: '下一页的 before；没有更多时为 null' });
 
 /** 用户发消息时附带的设备信息 */
 export const FeedbackClientInfoSchema = z

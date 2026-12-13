@@ -8,6 +8,7 @@ import { createRoute } from '@hono/zod-openapi';
 import { requireAdmin } from '../../middleware/admin.js';
 import { requireAuth } from '../../middleware/auth.js';
 import { createApp, jsonError } from '../../shared/openapi.js';
+import { PageQuerySchema } from '../../shared/pagination.js';
 import { toAdminMessageDTO, toPreview, toTicketDTO } from './dto.js';
 import {
   AdminConversationSchema,
@@ -17,7 +18,6 @@ import {
   AdminTicketListSchema,
   FeedbackTicketSchema,
   IdParamsSchema,
-  PageQuerySchema,
   SendAdminMessageSchema,
   UpdateTicketStatusSchema,
 } from './schemas.js';

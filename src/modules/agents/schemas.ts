@@ -7,6 +7,7 @@
 import { z } from '@hono/zod-openapi';
 
 import { AGENT_COMMAND_STATUSES } from '../../db/schema.js';
+import { NextBeforeSchema, PageQuerySchema } from '../../shared/pagination.js';
 
 /** 一次同步最多带多少条事件，与 agentd 的批量一致并留余量 */
 const MAX_EVENTS_PER_SYNC = 500;
@@ -789,7 +790,7 @@ export const AgentRunListItemSchema = AgentRunSchema.omit({ steps: true, finding
 export const AgentRunListSchema = z
   .object({
     runs: z.array(AgentRunListItemSchema),
-    nextBefore: z.number().int().nullable().openapi({ description: '下一页的 before；没有更多时为 null' }),
+    nextBefore: NextBeforeSchema,
   })
   .openapi('AgentRunList');
 
@@ -799,10 +800,8 @@ export const RunListQuerySchema = z.object({
   flow: z.string().optional().openapi({ description: '流程类型，如 review、explore' }),
   instance: z.string().optional(),
   status: z.string().optional(),
-  before: z.coerce.number().int().positive().optional().openapi({
-    description: '上一页返回的 nextBefore，只返回比它旧的数据；不传表示从最新开始',
-  }),
-  limit: z.coerce.number().int().min(1).max(100).default(30),
+  before: PageQuerySchema.shape.before,
+  limit: PageQuerySchema.shape.limit,
 });
 
 /** 运行详情：带时间线 */

@@ -10,12 +10,12 @@ import { requireAuth } from '../../middleware/auth.js';
 import { feedbackMessageRateLimit } from '../../middleware/rate-limit.js';
 import { payloadTooLarge } from '../../shared/errors.js';
 import { createApp, jsonError } from '../../shared/openapi.js';
+import { PageQuerySchema } from '../../shared/pagination.js';
 import { toUserMessageDTO } from './dto.js';
 import {
   FeedbackMessageListSchema,
   FeedbackMessageSchema,
   MarkReadSchema,
-  PageQuerySchema,
   ProductParamsSchema,
   SendUserMessageSchema,
   UnreadCountSchema,

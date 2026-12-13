@@ -9,7 +9,9 @@
  */
 import { and, eq, isNull, sql } from 'drizzle-orm';
 
-import { isDataLinkSource, type DataLinkSource } from '../../config/data-links.js';
+import type { IDownstreamService } from '../../config/account-deletion.js';
+import { isDataLinkSource, isDataLinkUserAllowed, type DataLinkSource } from '../../config/data-links.js';
+import { env } from '../../config/env.js';
 import { db } from '../../db/index.js';
 import { dataLinks } from '../../db/schema.js';
 import { isUserDeleted } from '../../shared/deleted-users.js';
@@ -19,6 +21,17 @@ import { DATA_LINK_SCOPE, DATA_LINK_TARGET } from './schemas.js';
 
 /** 数据联动取用户级 advisory lock 用的 scope：授权与注销删授权必须用同一个值 */
 const DATA_LINKS_LOCK_SCOPE = 'data_links_user';
+
+/** 没有任何来源，给不在 DATA_LINK_USERS 名单里的用户用 */
+const NO_SOURCES: ReadonlyMap<DataLinkSource, IDownstreamService> = new Map();
+
+/**
+ * 当前用户能用的联动来源：DATA_LINK_USERS 名单为空或用户在名单里时就是 DATA_LINK_SOURCES 打开的全部来源，
+ * 否则一个都没有（和没开联动的效果一样）。
+ */
+export function sourcesForUser(userId: string): ReadonlyMap<DataLinkSource, IDownstreamService> {
+  return isDataLinkUserAllowed(userId, env.dataLinkUserIds) ? env.dataLinkSources : NO_SOURCES;
+}
 
 /** 一条授权的主键条件：用户 + 来源 + 使用方 + 范围 */
 function linkKey(userId: string, source: DataLinkSource): ReturnType<typeof and> {

@@ -8,6 +8,7 @@ import { env } from './config/env.js';
 import { closeDb } from './db/index.js';
 import { releaseAllWaiters } from './modules/agents/waiters.js';
 import { startExchangeRatesRefresh } from './modules/exchange-rates/service.js';
+import { errorName } from './shared/errors.js';
 
 /** 进程收到退出信号后，最多等这么久让进行中的请求结束 */
 const SHUTDOWN_TIMEOUT_MS = 10_000;
@@ -39,7 +40,7 @@ function shutdown(signal: string): void {
     void closeDb().then(
       () => process.exit(0),
       (error: unknown) => {
-        console.error('关闭数据库连接失败：', error instanceof Error ? error.name : 'UnknownError');
+        console.error('关闭数据库连接失败：', errorName(error));
         process.exit(1);
       },
     );
