@@ -40,8 +40,14 @@ const SWEEP_THRESHOLD = 10_000;
  * 创建一个按用户限流的中间件。每个中间件有独立的计数表，互不占用额度。
  *
  * 分钟频率与每日额度同时生效，任一规则耗尽即拒绝。必须挂在 requireAuth 之后，依赖其写入的 userId。
+ *
+ * @param message 命中限流时返回给客户端的提示
  */
-function createUserRateLimit(perMinute: number, perDay: number): ReturnType<typeof createMiddleware<AppEnv>> {
+function createUserRateLimit(
+  perMinute: number,
+  perDay: number,
+  message = '发送过于频繁，请稍后再试',
+): ReturnType<typeof createMiddleware<AppEnv>> {
   /** 本中间件的限流规则 */
   const rules: readonly IRateRule[] = [
     { name: 'per_minute', windowMs: MINUTE_MS, max: perMinute },
@@ -93,7 +99,7 @@ function createUserRateLimit(perMinute: number, perDay: number): ReturnType<type
   return createMiddleware<AppEnv>(async (c, next) => {
     const exceeded = consume(c.get('userId'), Date.now());
     if (exceeded !== null) {
-      throw tooManyRequests('发送过于频繁，请稍后再试', { rule: exceeded.name });
+      throw tooManyRequests(message, { rule: exceeded.name });
     }
     await next();
   });
@@ -148,3 +154,25 @@ const DATA_LINK_RATE_LIMIT_PER_DAY = 3000;
 
 /** 限制用户调用数据联动接口（列出、授权、取消、取汇总共用一份额度）的频率 */
 export const dataLinkRateLimit = createUserRateLimit(DATA_LINK_RATE_LIMIT_PER_MINUTE, DATA_LINK_RATE_LIMIT_PER_DAY);
+
+/** 每个用户每分钟最多换几次头像 */
+const AVATAR_RATE_LIMIT_PER_MINUTE = 5;
+
+/** 每个用户每天最多换几次头像；每次都要存文件、调一次图片审核，兜住 OSS 写入量与审核费用 */
+const AVATAR_RATE_LIMIT_PER_DAY = 30;
+
+/** 限制用户换头像的频率；计数表与其他功能分开，互不占用额度 */
+export const avatarRateLimit = createUserRateLimit(
+  AVATAR_RATE_LIMIT_PER_MINUTE,
+  AVATAR_RATE_LIMIT_PER_DAY,
+  '操作过于频繁，请稍后再试',
+);
+
+/** 每个用户每分钟最多改几次昵称 */
+const NAME_RATE_LIMIT_PER_MINUTE = 10;
+
+/** 每个用户每天最多改几次昵称；每次都要调一次文本审核 */
+const NAME_RATE_LIMIT_PER_DAY = 50;
+
+/** 限制用户改昵称的频率；和换头像各用一份额度 */
+export const nameRateLimit = createUserRateLimit(NAME_RATE_LIMIT_PER_MINUTE, NAME_RATE_LIMIT_PER_DAY, '操作过于频繁，请稍后再试');

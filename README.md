@@ -26,17 +26,20 @@ src/
 ├── config/products.ts          已接入的产品代号
 ├── config/account-deletion.ts  注销时要调用的下游服务列表与凭证的解析
 ├── config/data-links.ts        数据联动来源（DATA_LINK_SOURCES）的解析，复用上面的下游服务
+├── config/avatar-storage.ts    头像 OSS（AVATAR_*）的解析
+├── config/content-moderation.ts 阿里云内容审核（CONTENT_MODERATION_*）的解析
 ├── db/                         Drizzle 表定义（yado_hub schema）与连接池
 ├── middleware/
 │   ├── auth.ts                 Logto JWT 校验，拒绝注销名单里的用户
 │   ├── admin.ts                管理员校验（ADMIN_USER_IDS）
 │   ├── machine.ts              agentd 的机器凭证校验（AGENT_MACHINE_TOKENS）
 │   └── rate-limit.ts           按用户限流
-├── shared/                     统一错误、OpenAPIHono 工厂、注销名单读写、Logto JWKS 验签、Logto Management API 客户端
+├── shared/                     统一错误、OpenAPIHono 工厂、注销名单读写、Logto JWKS 验签、Logto Management API 客户端、
+│                               OSS 的 V4 签名与请求（oss.ts）、阿里云内容安全的 RPC 签名与审核请求（aliyun-green.ts）
 └── modules/
     ├── admin/index.ts          管理端汇总：GET /v1/admin/status，挂载各功能管理端
     ├── account/                注销账号 /v1/account（验证身份、数据汇总、注销）
-    │   ├── deletion.ts         编排：注销名单 → 意见反馈 → 数据联动授权 → 各下游服务 → Logto（不依赖数据库，可单独测试）
+    │   ├── deletion.ts         编排：注销名单 → 意见反馈 → 数据联动授权 → 审核记录 → 头像 → 各下游服务 → Logto（不依赖数据库，可单独测试）
     │   ├── verification.ts     注销前验证身份、一次性注销票据（内存，不依赖数据库，可单独测试）
     │   ├── summary.ts          注销前各产品数据量汇总：并行调各下游的只读 summary 接口（可单独测试）
     │   ├── service.ts          把编排、验证、汇总接上配置、数据库与 Logto
@@ -47,6 +50,13 @@ src/
     │   ├── refresh.ts          定时刷新：每 6 小时检查，超过 12 小时就重新取（不依赖数据库，可单独测试）
     │   ├── service.ts          汇率快照（exchange_rate_snapshots）读写、内存缓存，把定时刷新接上配置与数据库
     │   └── routes.ts           GET /v1/exchange-rates/latest
+    ├── profile/                个人资料 /v1/profile：换头像、改昵称，广州先过内容审核
+    │   ├── avatar.ts           换头像（存 OSS → 审核 → 写 Logto → 删旧头像）、注销时删头像（不依赖数据库与环境变量，可单独测试）
+    │   ├── name.ts             改昵称（审核 → 写 Logto，不依赖数据库与环境变量，可单独测试）
+    │   ├── moderation-records.ts 审核记录（content_moderation_records）的读写，保留 180 天
+    │   ├── service.ts          接上配置、Logto、内容审核与数据库；同一用户的换头像按顺序执行
+    │   ├── schemas.ts          请求与响应契约
+    │   └── routes.ts           PUT /v1/profile/{product}/avatar、PUT /v1/profile/{product}/name
     ├── links/                  数据联动 /v1/links：授权记录与向来源后端取汇总
     │   ├── schemas.ts          请求与响应契约，来源后端响应的校验 schema
     │   ├── summary.ts          取汇总、判断能不能取、拼联动列表（不依赖数据库与环境变量，可单独测试）
@@ -103,6 +113,8 @@ pnpm run dev
 | PUT | `/v1/links/yadoi/yadoa` | 授权芽豆有物给芽豆账本提供物品购入价汇总；可重复调用 |
 | DELETE | `/v1/links/yadoi/yadoa` | 取消授权；可重复调用，来源没开也能取消 |
 | GET | `/v1/links/yadoi/yadoa/item-value-summary` | 取汇总：在用、退役物品的购入价合计与件数，加 `fetchedAt` |
+| PUT | `/v1/profile/{product}/avatar` | 换头像：请求体是 JPEG 原始字节（`Content-Type: image/jpeg`，≤1 MiB），返回 `avatarUrl`，已写进 Logto，见下文「头像与昵称」 |
+| PUT | `/v1/profile/{product}/name` | 改昵称：`{"name": "…" \| null}`，返回写进 Logto 的 `name` |
 
 管理端（`ADMIN_USER_IDS` 中的账号）：
 
@@ -141,13 +153,17 @@ agentd 用（机器凭证，不是 Logto 登录）：
 | 404 | `DATA_LINK_UNAVAILABLE` | 联动来源没打开：授权与取汇总都会返回，取消授权不会 |
 | 409 | `MESSAGE_ID_CONFLICT` | 消息 ID 已被其他对话使用，换新 ID 重发 |
 | 409 | `TICKET_NOT_LATEST` | 只能把最新一条反馈单改回待处理 |
+| 413 | `PAYLOAD_TOO_LARGE` | 请求体过大（反馈消息、超过 1 MiB 的头像） |
+| 422 | `CONTENT_REJECTED` | 头像或昵称没通过内容审核，`details.field` 为 `avatar` 或 `name` |
 | 426 | `APP_UPGRADE_REQUIRED` | `DELETE /v1/account` 没带 `X-Account-Deletion-Ticket`（旧版 App），提示更新 |
-| 429 | `TOO_MANY_REQUESTS` | 发消息、注销前验证身份或取注销前汇总超过限流，`details.rule` 为 `per_minute` 或 `per_day` |
+| 429 | `TOO_MANY_REQUESTS` | 发消息、注销前验证身份、取注销前汇总、换头像（每分钟 5 次、每天 30 次）或改昵称（每分钟 10 次、每天 50 次）超过限流，`details.rule` 为 `per_minute` 或 `per_day` |
 | 502 | `ACCOUNT_DELETION_FAILED` | 注销的某一步失败，`details.step` 是下游服务名或 `logto`；App 直接重试 |
 | 502 | `IDENTITY_VERIFICATION_UNAVAILABLE` | 注销前验证身份时调 Logto 失败（网络、超时、没预期的响应），可稍后重试 |
+| 502 | `CONTENT_MODERATION_UNAVAILABLE` | 调阿里云内容审核失败（网络、超时、返回出错），可稍后重试 |
+| 502 | `PROFILE_UPDATE_FAILED` | 换头像、改昵称时存文件或写 Logto 失败，可稍后重试 |
 | 502 | `DATA_LINK_UPSTREAM_FAILED` | 向来源后端取汇总失败、超过 5 秒或响应不合契约 |
 | 503 | `EXCHANGE_RATES_UNAVAILABLE` | hub 一张汇率表都还没取到（刚部署、Frankfurter 和备用来源都取不到），App 用本机缓存的汇率 |
-| 503 | `SERVICE_NOT_CONFIGURED` | 注销所需的配置缺失（Logto M2M 凭证、下游服务列表，或用重新登录验证但 `LOGTO_APP_IDS` 为空），什么都没动 |
+| 503 | `SERVICE_NOT_CONFIGURED` | 所需的配置缺失：注销缺 Logto M2M 凭证、下游服务列表，或用重新登录验证但 `LOGTO_APP_IDS` 为空；换头像缺头像存储；换头像、改昵称缺 Logto M2M 凭证。什么都没动 |
 
 ## 注销账号
 
@@ -178,10 +194,12 @@ agentd 用（机器凭证，不是 Logto 登录）：
    `/v1/account` 下的注销相关接口用 `requireAuthIncludingDeleted`，所以中途失败后可以用同一个 token 重新验证并重试。
 2. 删除 hub 自己的意见反馈（反馈单只留不含用户与正文的匿名统计）。
 3. 物理删除这个用户在 `yado_hub.data_links` 里的全部数据联动授权记录。
-4. 按 `ACCOUNT_DELETION_SERVICES` 的顺序调各下游服务的内部接口 `DELETE {地址}/internal/v1/users/{userId}`，
+4. 删除这个用户在 `yado_hub.content_moderation_records` 里的内容审核记录。
+5. 删除这个用户在 OSS 里各产品文件夹下的全部头像（没配头像存储时跳过）；失败返回 502，`details.step` 为 `avatars`。
+6. 按 `ACCOUNT_DELETION_SERVICES` 的顺序调各下游服务的内部接口 `DELETE {地址}/internal/v1/users/{userId}`，
    每个服务用 `ACCOUNT_DELETION_TOKENS` 里各自的机器凭证。下游各自删数据、写自己的注销名单，可重复调用。
-5. 全部成功后，用 Logto Management API 删除 Logto 用户（404 算成功）。Logto 用户最后删：删了 App 就拿不到新 token，没法再重试。
-6. 记下 `completed_at`。
+7. 全部成功后，用 Logto Management API 删除 Logto 用户（404 算成功）。Logto 用户最后删：删了 App 就拿不到新 token，没法再重试。
+8. 记下 `completed_at`。
 
 任何一步失败（非 2xx、超时、网络错误）立即停下，返回 502 `ACCOUNT_DELETION_FAILED`，前面的步骤不回滚，App 重试时从头再走一遍。
 `deleted_users` 里 `completed_at` 为空的行就是中途失败、用户还没重试成功的注销，可以据此排查：
@@ -190,7 +208,7 @@ agentd 用（机器凭证，不是 Logto 登录）：
 SELECT user_id, deleted_at FROM yado_hub.deleted_users WHERE completed_at IS NULL ORDER BY deleted_at;
 ```
 
-每个下游 10 秒超时，Logto 换 token、删用户各 10 秒，最坏约 50 秒，低于 nginx 默认的 60 秒；加下游服务时要一起核对。
+删头像整步最多 8 秒，每个下游 10 秒超时，Logto 换 token、删用户各 10 秒，最坏约 58 秒，低于 nginx 默认的 60 秒；加下游服务或产品时要一起核对。
 发验证码最坏要等 Logto 的换 token、查用户、发码三次调用，约 30 秒，也低于 60 秒。
 
 配置（见 `.env.example`）：
@@ -214,6 +232,26 @@ SELECT user_id, deleted_at FROM yado_hub.deleted_users WHERE completed_at IS NUL
 
 新的产品后端接入：在它那边实现 `DELETE /internal/v1/users/{userId}`（机器凭证鉴权、可重复调用，照 yadoA_be 的 `modules/internal`），
 生成一对凭证，在 hub 的两个变量里各加一项，重启 hub。
+
+## 头像与昵称
+
+Logto 账户中心里头像、昵称对用户只读（各 Logto 的配置脚本设成 ReadOnly），App 只能经 hub 改，hub 用 M2M 凭证写进 Logto。
+
+- **换头像**（`PUT /v1/profile/{product}/avatar`）：App 把处理好的 JPEG（≤1 MiB）交给 hub。hub 存进 OSS 的
+  `{AVATAR_ENV}/{产品}/{用户 ID}/{随机 uuid}.jpg` → 配了内容审核时，生成 5 分钟的临时下载地址交给阿里云内容安全
+  （`ImageModeration`，服务 `profilePhotoCheck`）→ 通过后写进 Logto → 删掉这个用户各产品文件夹里的旧头像。
+  没通过或中途失败时删掉刚存的文件。审核通过、写进 Logto 之前没人知道文件地址，所以没审过的图片不会被公开访问。
+  同一用户的两次换头像在内存里排队，不会互相删掉对方的文件。
+- **改昵称**（`PUT /v1/profile/{product}/name`）：去掉首尾空白，最长 128 个字符、不能有控制字符；空串或 null 表示清空（不审）。
+  配了内容审核时非空昵称先审（`TextModerationPlus`，服务 `nickname_detection_pro`），通过后写进 Logto。
+- **审核判定**：`RiskLevel` 为 `none`、`low` 通过；`high`、`medium` 和没见过的取值都不通过（没有人工复审）。
+- **审核记录**：每审一次写一行 `yado_hub.content_moderation_records`（用户、产品、头像还是昵称、结论、风险等级、命中的风险类别、阿里云请求 ID），
+  不存图片、昵称原文和命中的词；写入时删掉 180 天以前的行，注销时删掉这个用户的全部行。
+- **哪台服务器审**：只有配了 `CONTENT_MODERATION_ACCESS_KEY_ID` / `_SECRET` 的服务器审，也就是广州（中国大陆要求平台审核用户的头像、昵称）；
+  美国服务器不配，直接保存。没配时 hub 启动会打一条提示。
+- **头像存储**：广州与 dev 共用广州的桶 `yado-avatars`（经 `https://avatar.yado1225.top` 公开读，CDN 回源私有桶），各用一个 RAM 用户，
+  只能读写自己环境的文件夹；美国服务器用美国的桶。文件带 `Cache-Control: public, max-age=31536000, immutable`，每次都是新文件名。
+- **注销**：删内容审核记录与这个用户在各产品文件夹里的全部头像，见「注销账号」。
 
 ## 数据联动
 

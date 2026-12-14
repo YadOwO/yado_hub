@@ -57,6 +57,13 @@
       "when": 1796739794167,
       "tag": "0007_exchange_rates",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797236212350,
+      "tag": "0008_content_moderation_records",
+      "breakpoints": true
     }
   ]
 }

@@ -1,13 +1,20 @@
 /**
  * Logto Management API 客户端。
  *
- * 用在两处：注销账号最后一步「删除用户」（从 yadoA_be 挪来，现在只有 hub 删 Logto 用户），
- * 以及注销前验证身份——校验密码、取主邮箱、发送并校验邮箱验证码。
+ * 用在三处：注销账号最后一步「删除用户」（从 yadoA_be 挪来，现在只有 hub 删 Logto 用户），
+ * 注销前验证身份——校验密码、取主邮箱、发送并校验邮箱验证码，
+ * 以及改头像、昵称——Logto 账户中心里这两项对用户只读，只能经 hub 审核后由这里写入。
  * 用 Machine-to-Machine 应用的 client_credentials 换取 access token，缓存在客户端里，到期前 60 秒重新获取。
  * 日志只记录步骤、状态码和错误名，绝不记录 token、密钥、密码、验证码与邮箱。
  * 本文件不 import config/env.ts，配置由调用方传入，方便单独测试。
  */
-import { accountDeletionFailed, errorName, identityVerificationUnavailable, type AppError } from './errors.js';
+import {
+  accountDeletionFailed,
+  errorName,
+  identityVerificationUnavailable,
+  profileUpdateFailed,
+  type AppError,
+} from './errors.js';
 
 /** 注销失败时 details.step 的取值，表示卡在删除 Logto 用户这一步 */
 export const LOGTO_DELETION_STEP = 'logto';
@@ -51,6 +58,14 @@ export interface ILogtoManagementOptions {
   timeoutMs?: number;
 }
 
+/** 要改的资料：只改给出的字段；null 表示清空 */
+export interface ILogtoProfilePatch {
+  /** 昵称 */
+  name?: string | null;
+  /** 头像地址 */
+  avatar?: string | null;
+}
+
 /** 校验邮箱验证码的结果：通过、验证码不对（可再输）、验证码已失效（需重发） */
 export type EmailCodeVerificationResult = 'ok' | 'mismatch' | 'invalid';
 
@@ -84,6 +99,12 @@ export interface ILogtoManagementClient {
    * 其他情况（含无法识别的 400）抛 502 IDENTITY_VERIFICATION_UNAVAILABLE，不当作验证通过。
    */
   verifyEmailVerificationCode(email: string, code: string): Promise<EmailCodeVerificationResult>;
+
+  /**
+   * 改用户的昵称或头像地址（PATCH /users/{id}）：200 算成功；其他状态码（含用户已不存在的 404）、网络错误或超时
+   * 抛 502 PROFILE_UPDATE_FAILED。
+   */
+  updateUserProfile(userId: string, patch: ILogtoProfilePatch): Promise<void>;
 }
 
 /** 决定上游调用失败时对外抛哪个错误：注销删用户抛 ACCOUNT_DELETION_FAILED，验证身份抛 IDENTITY_VERIFICATION_UNAVAILABLE */
@@ -94,6 +115,9 @@ const deletionFailure: FailureFactory = () => accountDeletionFailed(LOGTO_DELETI
 
 /** 验证身份时调用 Logto 失败抛的错误：502 IDENTITY_VERIFICATION_UNAVAILABLE */
 const verificationFailure: FailureFactory = () => identityVerificationUnavailable();
+
+/** 改资料时调用 Logto 失败抛的错误：502 PROFILE_UPDATE_FAILED */
+const profileFailure: FailureFactory = () => profileUpdateFailed();
 
 /** 从 unknown 响应体中收窄出 access_token 与 expires_in */
 function parseTokenResponse(body: unknown): { accessToken: string; expiresIn: number } | null {
@@ -219,7 +243,7 @@ export function createLogtoManagementClient(
     step: string,
     toError: FailureFactory,
     path: string,
-    request: { method: 'GET' | 'POST' | 'DELETE'; body?: Record<string, string> },
+    request: { method: 'GET' | 'POST' | 'PATCH' | 'DELETE'; body?: Record<string, string | null> },
   ): Promise<Response> {
     const token = await getToken(toError);
     const headers: Record<string, string> = { Authorization: `Bearer ${token}` };
@@ -318,6 +342,26 @@ export function createLogtoManagementClient(
         throw upstreamFailure('verify_code', 'HTTP 400 无法识别的错误码', verificationFailure);
       }
       throw upstreamFailure('verify_code', `HTTP ${response.status}`, verificationFailure);
+    },
+
+    async updateUserProfile(userId: string, patch: ILogtoProfilePatch): Promise<void> {
+      const body: Record<string, string | null> = {};
+      if (patch.name !== undefined) {
+        body.name = patch.name;
+      }
+      if (patch.avatar !== undefined) {
+        body.avatar = patch.avatar;
+      }
+      const response = await callApi('update_user', profileFailure, `/users/${encodeURIComponent(userId)}`, {
+        method: 'PATCH',
+        body,
+      });
+      // 读完响应体，连接才能复用；返回的是整个用户对象，这里用不到
+      await response.arrayBuffer().catch(() => undefined);
+      if (response.status === 200) {
+        return;
+      }
+      throw upstreamFailure('update_user', `HTTP ${response.status}`, profileFailure);
     },
   };
 }

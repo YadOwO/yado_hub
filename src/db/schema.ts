@@ -12,6 +12,7 @@
 import { sql } from 'drizzle-orm';
 import {
   bigint,
+  boolean,
   check,
   date,
   index,
@@ -233,6 +234,45 @@ export const dataLinks = yadoHubSchema.table(
     revokedAt: timestamp('revoked_at', { withTimezone: true }),
   },
   (table) => [primaryKey({ columns: [table.userId, table.source, table.target, table.scope] })],
+);
+
+/** 内容审核的对象：avatar 头像图片，name 昵称 */
+export const CONTENT_MODERATION_KINDS = ['avatar', 'name'] as const;
+
+/** 内容审核的对象 */
+export type ContentModerationKind = (typeof CONTENT_MODERATION_KINDS)[number];
+
+/**
+ * 内容审核记录：用户改头像、昵称时调阿里云内容安全的结论，一次审核一行，留作合规记录。
+ *
+ * 只存谁、什么时候、审的是什么、结论与命中的风险类别，不存图片、昵称原文和命中的词；
+ * 只在配置了内容审核的服务器（广州）上才有数据。写入时顺手删掉 180 天以前的行；用户注销时删掉这个用户的全部行。
+ */
+export const contentModerationRecords = yadoHubSchema.table(
+  'content_moderation_records',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    /** 提交内容的用户，取 Logto JWT 的 sub */
+    userId: text('user_id').notNull(),
+    /** 在哪个产品里提交的，合法值见 config/products.ts；以后会增加产品，不加 check 约束 */
+    product: text('product').notNull(),
+    /** 审的是头像还是昵称 */
+    kind: text('kind', { enum: CONTENT_MODERATION_KINDS }).notNull(),
+    /** 是否通过 */
+    isAllowed: boolean('is_allowed').notNull(),
+    /** 阿里云给的风险等级：high、medium、low、none */
+    riskLevel: text('risk_level').notNull(),
+    /** 命中的风险标签（类别名，例如 pornographic_adultContent），没命中时为空数组 */
+    labels: jsonb('labels').$type<string[]>().notNull(),
+    /** 阿里云的请求 ID，到控制台查同一次审核时对得上；取不到时为空 */
+    requestId: text('request_id'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index('content_moderation_records_user_idx').on(table.userId),
+    index('content_moderation_records_created_idx').on(table.createdAt),
+    check('content_moderation_records_kind_check', sql`${table.kind} in ('avatar', 'name')`),
+  ],
 );
 
 /** 汇率表的来源：frankfurter 直接从 Frankfurter 取，mirror 从另一台 hub 的汇率接口取 */

@@ -5,7 +5,7 @@
  * - POST /verification/email-code：把验证码发到 Logto 里这个账号的主邮箱；
  * - POST /verification：验证身份（密码、邮箱验证码或重新登录的 ID token），通过后发 10 分钟有效的注销票据（见 verification.ts）；
  * - DELETE /：注销。必须带票据（X-Account-Deletion-Ticket），hub 统一编排：写注销名单 → 删意见反馈 → 删数据联动授权 →
- *   依次调各下游服务的内部删除接口 → 删 Logto 用户，步骤见 deletion.ts。只删除当前用户自己的数据。
+ *   删内容审核记录 → 删头像 → 依次调各下游服务的内部删除接口 → 删 Logto 用户，步骤见 deletion.ts。只删除当前用户自己的数据。
  *
  * 这几个接口都用 requireAuthIncludingDeleted：注销中途失败的用户已经在注销名单里，要能重新验证身份并重试。
  */

@@ -7,7 +7,9 @@ import { config as loadDotenv } from 'dotenv';
 import { z } from 'zod';
 
 import { parseAccountDeletionServices, type IDownstreamService } from './account-deletion.js';
+import { resolveAvatarStorage } from './avatar-storage.js';
 import { splitCommaSeparated } from './comma-separated.js';
+import { resolveContentModeration } from './content-moderation.js';
 import { parseDataLinkSources, type DataLinkSource } from './data-links.js';
 
 loadDotenv({ quiet: true });
@@ -118,11 +120,45 @@ const envSchema = z.object({
    * 给连不上境外站点的广州服务器配，例如 `https://hub-api.yado1225.top/v1/exchange-rates/latest`；留空表示没有备用来源。
    */
   EXCHANGE_RATES_MIRROR_URL: optionalHttpUrl,
+
+  /**
+   * 头像 OSS 的 RAM 用户 AccessKey ID：换头像时存文件、给审核服务生成临时下载地址、删旧头像，注销时删头像。
+   * 与 AVATAR_OSS_ACCESS_KEY_SECRET 都配了才启用；没启用时换头像返回 503，注销时跳过删头像。
+   */
+  AVATAR_OSS_ACCESS_KEY_ID: optionalNonEmptyString,
+  /** 头像 OSS 的 RAM 用户 AccessKey Secret，与 AVATAR_OSS_ACCESS_KEY_ID 成对配置 */
+  AVATAR_OSS_ACCESS_KEY_SECRET: optionalNonEmptyString,
+  /** 头像所在的环境文件夹：dev 或 prod；启用头像存储时必填 */
+  AVATAR_ENV: optionalNonEmptyString,
+  /** 头像所在的 OSS 桶，默认 yado-avatars（广州）；美国服务器填美国的桶 */
+  AVATAR_OSS_BUCKET: optionalNonEmptyString,
+  /** 桶所在地域，不带 oss- 前缀，默认 cn-guangzhou */
+  AVATAR_OSS_REGION: optionalNonEmptyString,
+  /** 头像公开访问地址（桶私有，只经这个域名公开读），默认 https://avatar.yado1225.top */
+  AVATAR_PUBLIC_BASE_URL: optionalNonEmptyString,
+
+  /**
+   * 内容审核（阿里云内容安全）的 RAM 用户 AccessKey ID：改头像、昵称时先审再存。只给中国大陆的服务器配；
+   * 与 CONTENT_MODERATION_ACCESS_KEY_SECRET 都配了才启用，没启用时不经审核直接保存。
+   */
+  CONTENT_MODERATION_ACCESS_KEY_ID: optionalNonEmptyString,
+  /** 内容审核的 RAM 用户 AccessKey Secret，与 CONTENT_MODERATION_ACCESS_KEY_ID 成对配置 */
+  CONTENT_MODERATION_ACCESS_KEY_SECRET: optionalNonEmptyString,
+  /** 内容审核的接入地域，默认 cn-shanghai（请求发到 green-cip.{地域}.aliyuncs.com） */
+  CONTENT_MODERATION_REGION: optionalNonEmptyString,
 });
 
 /** 只对通过校验的环境变量继续初始化，避免错误配置进入运行阶段 */
 const parsed = envSchema
   .superRefine((value, context) => {
+    const avatarStorage = resolveAvatarStorage(value);
+    if (!avatarStorage.ok) {
+      context.addIssue({ code: 'custom', path: ['AVATAR_ENV'], message: avatarStorage.message });
+    }
+    const contentModeration = resolveContentModeration(value);
+    if (!contentModeration.ok) {
+      context.addIssue({ code: 'custom', path: ['CONTENT_MODERATION_REGION'], message: contentModeration.message });
+    }
     const result = parseAccountDeletionServices(value.ACCOUNT_DELETION_SERVICES, value.ACCOUNT_DELETION_TOKENS);
     if (!result.ok) {
       context.addIssue({ code: 'custom', path: ['ACCOUNT_DELETION_SERVICES'], message: result.message });
@@ -167,6 +203,12 @@ const dataLinkSources: ReadonlyMap<DataLinkSource, IDownstreamService> =
     ? dataLinkSourcesResult.sources
     : new Map<DataLinkSource, IDownstreamService>();
 
+/** 已在 superRefine 里校验过，这里解析必然成功；保险起见失败时按未启用处理 */
+const avatarStorageResult = resolveAvatarStorage(raw);
+
+/** 已在 superRefine 里校验过，这里解析必然成功；保险起见失败时按未启用处理 */
+const contentModerationResult = resolveContentModeration(raw);
+
 /** 供全服务使用的已校验配置及派生选项；包含连接串与密钥，不可整体写入日志 */
 export const env = {
   ...raw,
@@ -196,6 +238,10 @@ export const env = {
   dataLinkSources,
   /** 能用数据联动的用户 ID 集合；为空表示所有用户都能用 */
   dataLinkUserIds: new Set(splitCommaSeparated(raw.DATA_LINK_USERS)),
+  /** 头像存储（OSS）配置；两个 AccessKey 都配了才有值，否则为 null（换头像返回 503、注销跳过删头像）。含密钥，不可写入日志 */
+  avatarStorage: avatarStorageResult.ok ? avatarStorageResult.storage : null,
+  /** 内容审核配置；两个 AccessKey 都配了才有值，否则为 null（头像、昵称不经审核直接保存）。含密钥，不可写入日志 */
+  contentModeration: contentModerationResult.ok ? contentModerationResult.config : null,
   /**
    * 是否启用开发态免鉴权。
    * 生产环境无论如何配置都为 false，防止误开导致接口裸奔。
@@ -218,4 +264,10 @@ if (raw.AUTH_DEV_BYPASS === 'true' && isProduction) {
 
 if ((raw.LOGTO_M2M_APP_ID === undefined) !== (raw.LOGTO_M2M_APP_SECRET === undefined)) {
   console.warn('LOGTO_M2M_APP_ID 与 LOGTO_M2M_APP_SECRET 只配了一个，按未配置处理：真实用户注销会返回 503。');
+}
+
+for (const result of [avatarStorageResult, contentModerationResult]) {
+  if (result.ok && result.warning !== null) {
+    console.warn(result.warning);
+  }
 }
