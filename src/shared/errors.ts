@@ -42,6 +42,12 @@ export const ErrorCode = {
   DataLinkUpstreamFailed: 'DATA_LINK_UPSTREAM_FAILED',
   /** hub 还没取到过任何一张汇率表（刚部署、数据源和镜像都取不到） */
   ExchangeRatesUnavailable: 'EXCHANGE_RATES_UNAVAILABLE',
+  /** 头像或昵称没通过内容审核；details.field 是 avatar 或 name */
+  ContentRejected: 'CONTENT_REJECTED',
+  /** 调内容审核服务失败（网络错误、超时、返回出错），可稍后重试 */
+  ContentModerationUnavailable: 'CONTENT_MODERATION_UNAVAILABLE',
+  /** 保存头像或昵称时存文件或写 Logto 失败，可稍后重试 */
+  ProfileUpdateFailed: 'PROFILE_UPDATE_FAILED',
   Internal: 'INTERNAL_ERROR',
 } as const;
 
@@ -49,7 +55,7 @@ export const ErrorCode = {
 export type ErrorCodeValue = (typeof ErrorCode)[keyof typeof ErrorCode];
 
 /** 可安全返回给客户端的错误状态码 */
-export type AppErrorStatus = 400 | 401 | 403 | 404 | 409 | 413 | 426 | 429 | 500 | 502 | 503;
+export type AppErrorStatus = 400 | 401 | 403 | 404 | 409 | 413 | 422 | 426 | 429 | 500 | 502 | 503;
 
 /**
  * 业务异常。抛出后由全局 onError 统一转换为标准错误响应。
@@ -103,7 +109,7 @@ export const ticketNotLatest = (): AppError =>
   new AppError(409, ErrorCode.TicketNotLatest, '只能把最新一条反馈单改回待处理');
 
 /**
- * 已通过鉴权的发消息、数据联动授权请求在事务里发现用户已进注销名单时返回 403（注销与它们同时发生）；
+ * 已通过鉴权的发消息、数据联动授权、换头像、改昵称请求在处理中发现用户已进注销名单时返回 403（注销与它们同时发生）；
  * 注销之后的新请求在鉴权时就返回 401，到不了这里。
  */
 export const accountDeleted = (): AppError => new AppError(403, ErrorCode.AccountDeleted, '账号已注销');
@@ -152,9 +158,13 @@ export const identityVerificationUnavailable = (): AppError =>
 export const appUpgradeRequired = (): AppError =>
   new AppError(426, ErrorCode.AppUpgradeRequired, '请更新 App 后再注销');
 
-/** 注销账号所需的配置（Logto M2M 凭证或下游服务列表）缺失时返回 503 */
-export const serviceNotConfigured = (): AppError =>
-  new AppError(503, ErrorCode.ServiceNotConfigured, '注销服务尚未配置');
+/**
+ * 功能所需的配置缺失时返回 503：注销缺 Logto M2M 凭证或下游服务列表，改头像缺头像存储，改资料缺 Logto M2M 凭证。
+ *
+ * @param message 对外的提示，默认是注销的说法
+ */
+export const serviceNotConfigured = (message = '注销服务尚未配置'): AppError =>
+  new AppError(503, ErrorCode.ServiceNotConfigured, message);
 
 /** 取联动汇总时用户没有授权返回 403；App 应引导用户先授权 */
 export const dataLinkNotGranted = (): AppError =>
@@ -171,6 +181,30 @@ export const dataLinkUpstreamFailed = (): AppError =>
 /** hub 一张汇率表都还没取到时返回 503；App 继续用本机缓存的汇率，稍后再取 */
 export const exchangeRatesUnavailable = (): AppError =>
   new AppError(503, ErrorCode.ExchangeRatesUnavailable, '汇率暂不可用，请稍后重试');
+
+/** 头像或昵称审核没通过时的字段 */
+export type ContentRejectedField = 'avatar' | 'name';
+
+/**
+ * 头像或昵称没通过内容审核时返回 422，App 提示换一张图或换个名字；不说明命中了什么。
+ *
+ * @param field 没通过的是头像还是昵称
+ */
+export const contentRejected = (field: ContentRejectedField): AppError =>
+  new AppError(
+    422,
+    ErrorCode.ContentRejected,
+    field === 'avatar' ? '这张图片不能用作头像，换一张试试' : '这个名字不能用，换一个试试',
+    { field },
+  );
+
+/** 调内容审核服务失败时返回 502，App 提示稍后重试；不说明是哪一步失败 */
+export const contentModerationUnavailable = (): AppError =>
+  new AppError(502, ErrorCode.ContentModerationUnavailable, '暂时无法审核，请稍后重试');
+
+/** 保存头像或昵称时存文件或写 Logto 失败返回 502，App 提示稍后重试 */
+export const profileUpdateFailed = (): AppError =>
+  new AppError(502, ErrorCode.ProfileUpdateFailed, '保存没有成功，请稍后重试');
 
 /** 从捕获的异常中取出可安全写入日志的错误名，不带 message（message 里可能有地址等内部细节） */
 export function errorName(error: unknown): string {

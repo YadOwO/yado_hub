@@ -199,6 +199,10 @@ class FakeLogtoClient implements ILogtoManagementClient {
     return this.respond(`sendEmailVerificationCode:${email}`, undefined);
   }
 
+  updateUserProfile(userId: string): Promise<void> {
+    return this.respond(`updateUserProfile:${userId}`, undefined);
+  }
+
   verifyEmailVerificationCode(email: string, code: string): Promise<EmailCodeVerificationResult> {
     return this.respond(`verifyEmailVerificationCode:${email}:${code}`, this.behavior.codeResult);
   }

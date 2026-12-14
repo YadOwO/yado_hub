@@ -1,8 +1,9 @@
 /**
  * 注销账号的编排：所有芽豆 App 共用一个 Logto 账号，注销统一由 hub 删完各服务的数据，最后删 Logto 用户。
  *
- * 顺序：注销名单 → 意见反馈 → 数据联动授权 → 下游服务 → Logto → 记下已完成。
- * 即：写注销名单 → 删 hub 自己的意见反馈 → 删数据联动授权记录 → 按配置顺序调各下游服务的内部删除接口 → 删 Logto 用户。
+ * 顺序：注销名单 → 意见反馈 → 数据联动授权 → 内容审核记录 → 头像 → 下游服务 → Logto → 记下已完成。
+ * 即：写注销名单 → 删 hub 自己的意见反馈、数据联动授权记录、内容审核记录 → 删 OSS 里的头像
+ * → 按配置顺序调各下游服务的内部删除接口 → 删 Logto 用户。
  * 任何一步失败立即抛出，后面的步骤都不执行；每一步都可以重复执行，App 重试时从头再走一遍。
  * Logto 用户放在最后删：删了之后 App 就拿不到新 token，也就没法再重试。
  *
@@ -15,8 +16,9 @@ import { requestInternalUserEndpoint } from '../../shared/internal-service.js';
 /**
  * 每个下游服务删除接口的超时（毫秒）。
  *
- * 三个下游各 10 秒、Logto 换 token 与删用户各 10 秒，最坏约 50 秒，低于 nginx 默认的 60 秒读超时；
- * 加下游服务时要一起核对，App 的请求超时也要比总时长长。
+ * 最坏总时长：删头像整步最多 8 秒（profile/avatar.ts 的 AVATAR_DELETION_TOTAL_TIMEOUT_MS）、三个下游各 10 秒、
+ * Logto 换 token 与删用户各 10 秒，合计约 58 秒，低于 nginx 默认的 60 秒读超时；
+ * 加下游服务或产品时要一起核对，App 的请求超时也要比总时长长。
  * 注销前的数据汇总（summary.ts）是并行调各下游，每个下游也是 10 秒，总时长约 10 秒。
  */
 export const DOWNSTREAM_DELETION_TIMEOUT_MS = 10_000;
@@ -47,6 +49,10 @@ export interface IAccountDeletionSteps {
   deleteFeedback(userId: string): Promise<number>;
   /** 物理删除用户的数据联动授权记录，返回删除的行数 */
   deleteDataLinks(userId: string): Promise<number>;
+  /** 删除用户的内容审核记录，返回删除的行数 */
+  deleteModerationRecords(userId: string): Promise<number>;
+  /** 删除用户在 OSS 里的全部头像，返回删除的文件数；没配头像存储时返回 0。失败抛 502 ACCOUNT_DELETION_FAILED（avatars） */
+  deleteAvatars(userId: string): Promise<number>;
   /** 调一个下游服务删除这个用户的数据；失败抛 502 ACCOUNT_DELETION_FAILED */
   deleteFromService(service: IDownstreamService, userId: string): Promise<void>;
   /** 删除 Logto 用户；已删过（404）算成功 */
@@ -100,6 +106,14 @@ export async function deleteAccountEverywhere(
   stepStartedAt = Date.now();
   const linkCount = await steps.deleteDataLinks(userId);
   logStep({ userId, step: 'data_links', linkCount, ms: Date.now() - stepStartedAt });
+
+  stepStartedAt = Date.now();
+  const moderationRecordCount = await steps.deleteModerationRecords(userId);
+  logStep({ userId, step: 'moderation_records', moderationRecordCount, ms: Date.now() - stepStartedAt });
+
+  stepStartedAt = Date.now();
+  const fileCount = await steps.deleteAvatars(userId);
+  logStep({ userId, step: 'avatars', fileCount, ms: Date.now() - stepStartedAt });
 
   for (const service of plan.services) {
     stepStartedAt = Date.now();

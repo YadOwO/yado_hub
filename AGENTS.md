@@ -63,6 +63,9 @@ modules/admin/index.ts          管理端汇总与管理入口状态，可以引
 modules/links/                  数据联动 /v1/links：用户授权记录（data_links），授权后用 ACCOUNT_DELETION_* 里对应服务的机器凭证调来源后端的内部汇总接口；路径用 {source}/{target}，不按 {product}
 modules/exchange-rates/         汇率 GET /v1/exchange-rates/latest：公开接口（不登录），定时任务（refresh.ts）每 6 小时检查、超过 12 小时就从
                                 Frankfurter 重新取（sources.ts），取不到时用 EXCHANGE_RATES_MIRROR_URL（另一台 hub）；整表存 exchange_rate_snapshots
+modules/profile/                个人资料 /v1/profile：换头像（App 交 JPEG，hub 存对象存储（广州阿里云 OSS、美国腾讯云 COS）→ 审核 → 写 Logto → 删旧头像）、改昵称（审核 → 写 Logto）；
+                                配了 CONTENT_MODERATION_*（只有广州）时先过阿里云内容安全再写，审核记录存 content_moderation_records（180 天）；
+                                Logto 账户中心里头像、昵称对用户只读，只能经这里改
 modules/account/                注销账号 DELETE /v1/account：各 App 注销只调这里，hub 编排「注销名单 → 各功能数据 → 各下游服务的
                                 内部删除接口 → 删 Logto 用户」（deletion.ts），可以引用各功能的 service；注销前验证身份、发一次性注销票据
                                 （verification.ts），注销前数据汇总（summary.ts，并行调各下游的 GET /internal/v1/users/{userId}/summary）
@@ -100,6 +103,8 @@ middleware/                     请求级横切逻辑（鉴权、管理员、限
 - `requireAuth` 会拒绝注销名单（`yado_hub.deleted_users`）里的用户；只有 `/v1/account` 下的注销相关接口（`DELETE /v1/account`、
   注销前验证身份、注销前数据汇总）用 `requireAuthIncludingDeleted`，使注销中途失败的用户可以重新验证并重试。
   注销的步骤失败要立即停下并返回错误，不要吞掉错误继续删 Logto 用户。
+- 改头像、昵称时，没审过的图片不能有公开地址：文件名用随机 UUID，审核通过、写进 Logto 之后才把地址交给 App；
+  送审用的是对象存储的临时下载地址（带签名），不能写进日志。审核记录只存结论和风险类别，不存图片、昵称原文和命中的词。
 - `ACCOUNT_DELETION_TOKENS` 是 hub 调下游服务内部接口的凭证明文，只能放在请求头里发给对应的服务，不要写进日志或错误响应。
 - `DELETE /v1/account` 必须先校验注销票据（`X-Account-Deletion-Ticket`）；验证身份时收到的密码、验证码、ID token 只转给 Logto 或本地验签，
   不落库、不写日志、不进错误响应；票据只在内存里存 sha256。

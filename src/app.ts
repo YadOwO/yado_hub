@@ -17,6 +17,7 @@ import agentRoutes from './modules/agents/routes.js';
 import exchangeRatesRoutes from './modules/exchange-rates/routes.js';
 import feedbackRoutes from './modules/feedback/routes.js';
 import linksRoutes from './modules/links/routes.js';
+import profileRoutes from './modules/profile/routes.js';
 import { handleError } from './shared/errors.js';
 import { createApp } from './shared/openapi.js';
 
@@ -75,6 +76,8 @@ app.route('/v1/feedback', feedbackRoutes);
 app.route('/v1/links', linksRoutes);
 // 注销账号：hub 统一编排，删完 hub 与各下游服务的数据后删除 Logto 用户
 app.route('/v1/account', accountRoutes);
+// 个人资料：换头像、改昵称，大陆服务器先过内容审核再写进 Logto；注销时由 account 删掉头像与审核记录
+app.route('/v1/profile', profileRoutes);
 // 汇率：公开数据，不需要登录（离线模式的用户也要记外币账）
 app.route('/v1/exchange-rates', exchangeRatesRoutes);
 // agent 同步接口用机器凭证鉴权，只给 Mac 上的 agentd 用；管理端在 /v1/admin/agents

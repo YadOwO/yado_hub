@@ -531,3 +531,41 @@ describe('验证身份的方法遇到 Logto 不可用', () => {
     }
   });
 });
+
+/** 判断是 502 PROFILE_UPDATE_FAILED */
+function isProfileUpdateFailure(error: unknown): boolean {
+  return error instanceof AppError && error.status === 502 && error.code === ErrorCode.ProfileUpdateFailed;
+}
+
+describe('updateUserProfile', () => {
+  beforeEach(() => {
+    mock.method(console, 'error', () => undefined);
+  });
+  afterEach(() => {
+    mock.restoreAll();
+  });
+
+  it('PATCH /users/{id}，只带给出的字段，null 表示清空；200 算成功', async () => {
+    const logto = new ScriptedLogto([{ status: 200, body: { id: 'user/1' } }, { status: 200, body: {} }]);
+    const client = createLogtoManagementClient(CONFIG, { fetch: logto.fetch });
+    await client.updateUserProfile('user/1', { avatar: 'https://avatar.example/a.jpg' });
+    await client.updateUserProfile('user/1', { name: null });
+
+    const [first, second] = logto.apiRequests;
+    assert.equal(first?.url, 'https://accounts.example.invalid/api/users/user%2F1');
+    assert.equal(first?.init?.method, 'PATCH');
+    assert.deepEqual(requestJson(first), { avatar: 'https://avatar.example/a.jpg' });
+    assert.deepEqual(requestJson(second), { name: null });
+  });
+
+  it('其他状态码（含用户已不存在的 404）抛 502 PROFILE_UPDATE_FAILED', async () => {
+    for (const status of [204, 400, 404, 500]) {
+      const logto = new ScriptedLogto([{ status }]);
+      await assert.rejects(
+        createLogtoManagementClient(CONFIG, { fetch: logto.fetch }).updateUserProfile('u1', { name: 'x' }),
+        isProfileUpdateFailure,
+        `HTTP ${status}`,
+      );
+    }
+  });
+});
