@@ -99,6 +99,7 @@ function buildDeps(
       recorded.push(verdict);
       return Promise.resolve();
     },
+    isUserDeleted: () => Promise.resolve(false),
     storageRequest: { fetch: oss.fetch, now: () => new Date('2026-12-14T08:00:00.000Z') },
     uuid: () => UUID,
     logtoCalls,
@@ -193,6 +194,19 @@ describe('changeAvatar', () => {
     const oss = new FakeAvatarOss();
     const deps = buildDeps(oss, { logtoError: profileUpdateFailed() });
     await assert.rejects(changeAvatar(deps, 'yadoa', 'user_1', JPEG), isAppError(502, ErrorCode.ProfileUpdateFailed));
+    assert.deepEqual(oss.calls, [`PUT ${KEY}`, `POST delete ${KEY}`]);
+  });
+
+  it('存完文件后发现用户已在注销名单里：删掉刚存的文件，不审、不写 Logto，抛 403 ACCOUNT_DELETED', async () => {
+    const oss = new FakeAvatarOss();
+    const deps = {
+      ...buildDeps(oss, { moderate: () => Promise.resolve(ALLOWED) }),
+      isUserDeleted: () => Promise.resolve(true),
+    };
+    await assert.rejects(changeAvatar(deps, 'yadoa', 'user_1', JPEG), isAppError(403, ErrorCode.AccountDeleted));
+    assert.deepEqual(deps.moderatedUrls, []);
+    assert.deepEqual(deps.recorded, []);
+    assert.deepEqual(deps.logtoCalls, []);
     assert.deepEqual(oss.calls, [`PUT ${KEY}`, `POST delete ${KEY}`]);
   });
 

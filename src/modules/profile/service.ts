@@ -6,11 +6,13 @@
 import type { ProductCode } from '../../config/products.js';
 import { env } from '../../config/env.js';
 import { moderateAvatarImage, moderateNickname } from '../../shared/aliyun-green.js';
+import { isUserDeleted } from '../../shared/deleted-users.js';
 import { serviceNotConfigured } from '../../shared/errors.js';
 import { createLogtoManagementClient } from '../../shared/logto-management.js';
-import { changeAvatar, deleteUserAvatars, type IAvatarChangeResult } from './avatar.js';
+import { changeAvatar, deleteUserAvatars } from './avatar.js';
 import { recordModeration } from './moderation-records.js';
-import { changeName, type INameChangeResult } from './name.js';
+import { changeName } from './name.js';
+import type { AvatarChangedDTO, NameChangedDTO } from './schemas.js';
 
 /** 进程内复用的 Logto Management API 客户端，共享 M2M token 缓存；没配 M2M 凭证时为 null */
 const logtoClient = env.logtoManagement === null ? null : createLogtoManagementClient(env.logtoManagement);
@@ -40,7 +42,7 @@ async function runForUserInOrder<T>(userId: string, task: () => Promise<T>): Pro
  *
  * @throws 503 SERVICE_NOT_CONFIGURED：没配头像存储或 Logto M2M 凭证
  */
-export async function changeUserAvatar(product: ProductCode, userId: string, jpeg: Uint8Array): Promise<IAvatarChangeResult> {
+export async function changeUserAvatar(product: ProductCode, userId: string, jpeg: Uint8Array): Promise<AvatarChangedDTO> {
   const storage = env.avatarStorage;
   const moderation = env.contentModeration;
   if (storage === null || logtoClient === null) {
@@ -53,6 +55,7 @@ export async function changeUserAvatar(product: ProductCode, userId: string, jpe
         logto: logtoClient,
         moderate: moderation === null ? null : (imageUrl, dataId) => moderateAvatarImage(moderation, imageUrl, dataId),
         recordModeration: (verdict) => recordModeration(userId, product, 'avatar', verdict),
+        isUserDeleted: () => isUserDeleted(userId),
       },
       product,
       userId,
@@ -66,7 +69,7 @@ export async function changeUserAvatar(product: ProductCode, userId: string, jpe
  *
  * @throws 503 SERVICE_NOT_CONFIGURED：没配 Logto M2M 凭证
  */
-export async function changeUserName(product: ProductCode, userId: string, name: string | null): Promise<INameChangeResult> {
+export async function changeUserName(product: ProductCode, userId: string, name: string | null): Promise<NameChangedDTO> {
   const moderation = env.contentModeration;
   if (logtoClient === null) {
     throw serviceNotConfigured('暂时还不能修改昵称');

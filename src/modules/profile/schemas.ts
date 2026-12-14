@@ -48,3 +48,9 @@ export const NameChangedSchema = z
     name: z.string().nullable().openapi({ description: '写进 Logto 的昵称（已去掉首尾空白）；null 表示已清空', example: '小芽' }),
   })
   .openapi('NameChanged');
+
+/** 换头像成功的响应 */
+export type AvatarChangedDTO = z.infer<typeof AvatarChangedSchema>;
+
+/** 改昵称成功的响应 */
+export type NameChangedDTO = z.infer<typeof NameChangedSchema>;

@@ -13,6 +13,7 @@
  */
 import { createHmac, randomUUID } from 'node:crypto';
 
+import { errorName } from './errors.js';
 import { uriEncode } from './object-storage.js';
 
 /** 内容安全增强版的 API 版本 */
@@ -108,11 +109,6 @@ export function signAliyunRpc(method: 'GET' | 'POST', params: Readonly<Record<st
     .join('&');
   const stringToSign = `${method}&${uriEncode('/', false)}&${uriEncode(canonicalQuery, false)}`;
   return createHmac('sha1', `${accessKeySecret}&`).update(stringToSign, 'utf8').digest('base64');
-}
-
-/** 从捕获的异常中取出可安全写入日志的错误名，不带 message */
-function errorName(error: unknown): string {
-  return error instanceof Error ? error.name : 'UnknownError';
 }
 
 /** 取 unknown 值上的一个字段；不是对象或没有这个字段时返回 undefined */

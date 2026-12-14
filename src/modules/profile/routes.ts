@@ -14,14 +14,15 @@ import { avatarRateLimit, nameRateLimit } from '../../middleware/rate-limit.js';
 import { payloadTooLarge } from '../../shared/errors.js';
 import { createApp, jsonError } from '../../shared/openapi.js';
 import type { AppEnv } from '../../types.js';
-import { AVATAR_CONTENT_TYPE, AVATAR_MAX_BYTES, type IAvatarChangeResult } from './avatar.js';
-import type { INameChangeResult } from './name.js';
+import { AVATAR_CONTENT_TYPE, AVATAR_MAX_BYTES } from './avatar.js';
 import {
   AvatarBodySchema,
   AvatarChangedSchema,
   ChangeNameSchema,
   NameChangedSchema,
   ProfileProductParamsSchema,
+  type AvatarChangedDTO,
+  type NameChangedDTO,
 } from './schemas.js';
 import { changeUserAvatar, changeUserName } from './service.js';
 
@@ -34,9 +35,9 @@ export interface IProfileRouteDeps {
   /** 改昵称的限流，挂在鉴权之后 */
   nameRateLimit: MiddlewareHandler<AppEnv>;
   /** 换头像的实现 */
-  changeAvatar: (product: ProductCode, userId: string, jpeg: Uint8Array) => Promise<IAvatarChangeResult>;
+  changeAvatar: (product: ProductCode, userId: string, jpeg: Uint8Array) => Promise<AvatarChangedDTO>;
   /** 改昵称的实现 */
-  changeName: (product: ProductCode, userId: string, name: string | null) => Promise<INameChangeResult>;
+  changeName: (product: ProductCode, userId: string, name: string | null) => Promise<NameChangedDTO>;
 }
 
 /** 按依赖组装个人资料子应用 */

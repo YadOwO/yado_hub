@@ -18,6 +18,7 @@ import type { IAvatarStorageConfig } from '../../config/avatar-storage.js';
 import { PRODUCT_CODES, type ProductCode } from '../../config/products.js';
 import { ContentModerationError, type IModerationVerdict } from '../../shared/aliyun-green.js';
 import {
+  accountDeleted,
   accountDeletionFailed,
   badRequest,
   contentModerationUnavailable,
@@ -37,6 +38,7 @@ import {
   type IStorageRequestOptions,
 } from '../../shared/object-storage.js';
 import { createOssStore } from '../../shared/oss.js';
+import type { AvatarChangedDTO } from './schemas.js';
 
 /** 头像只接受 JPEG，App 上传前统一转成 JPEG */
 export const AVATAR_CONTENT_TYPE = 'image/jpeg';
@@ -103,16 +105,12 @@ export interface IAvatarChangeDeps {
   moderate: ((imageUrl: string, dataId: string) => Promise<IModerationVerdict>) | null;
   /** 记下一次审核结论（合规记录） */
   recordModeration: (verdict: IModerationVerdict) => Promise<void>;
+  /** 用户是否已在注销名单里：鉴权通过之后用户可能从另一台设备发起了注销，存完文件后要再确认一次 */
+  isUserDeleted: () => Promise<boolean>;
   /** 存储请求的可选项，测试时注入假 fetch 与固定时间 */
   storageRequest?: IStorageRequestOptions;
   /** 生成文件名，默认随机 UUID */
   uuid?: () => string;
-}
-
-/** 换头像的结果 */
-export interface IAvatarChangeResult {
-  /** 新头像的公开地址，已写进 Logto */
-  avatarUrl: string;
 }
 
 /** 写一条换头像的日志：只有事件名、用户 ID、产品与可公开的字段 */
@@ -162,6 +160,7 @@ async function removeOldAvatars(deps: IAvatarChangeDeps, userId: string, keepKey
  * 同一用户的两次换头像不能并发（后完成的那次删旧头像时会删掉先完成那次的文件），由调用方按用户串行。
  *
  * @throws 400 BAD_REQUEST：用户 ID 不能用作路径、文件为空或不是 JPEG
+ * @throws 403 ACCOUNT_DELETED：用户已在注销名单里，文件已删
  * @throws 413 PAYLOAD_TOO_LARGE：超过 1 MiB
  * @throws 422 CONTENT_REJECTED（details.field 为 avatar）：审核没通过，文件已删
  * @throws 502 CONTENT_MODERATION_UNAVAILABLE：调审核服务失败，文件已删
@@ -172,7 +171,7 @@ export async function changeAvatar(
   product: ProductCode,
   userId: string,
   jpeg: Uint8Array,
-): Promise<IAvatarChangeResult> {
+): Promise<AvatarChangedDTO> {
   if (!isValidAvatarUserId(userId)) {
     throw badRequest('当前账号的用户 ID 不能用作头像路径');
   }
@@ -200,6 +199,10 @@ export async function changeAvatar(
   }
 
   try {
+    // 注销先写注销名单再删头像：这里没查到时，注销列举头像一定在上面存完文件之后，会把它一起删掉
+    if (await deps.isUserDeleted()) {
+      throw accountDeleted();
+    }
     if (deps.moderate !== null) {
       const now = deps.storageRequest?.now?.() ?? new Date();
       const imageUrl = store.presignGetUrl(key, now, AVATAR_MODERATION_URL_TTL_SECONDS);

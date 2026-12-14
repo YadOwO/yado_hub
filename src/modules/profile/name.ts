@@ -11,6 +11,7 @@ import type { IModerationVerdict } from '../../shared/aliyun-green.js';
 import { ContentModerationError } from '../../shared/aliyun-green.js';
 import { contentModerationUnavailable, contentRejected, errorName } from '../../shared/errors.js';
 import type { ILogtoManagementClient } from '../../shared/logto-management.js';
+import type { NameChangedDTO } from './schemas.js';
 
 /** 昵称最长多少个字符，和 Logto 用户表 name 字段、App 的 AccountProfile.nameMaxLength 一致 */
 export const NAME_MAX_LENGTH = 128;
@@ -25,12 +26,6 @@ export interface INameChangeDeps {
   recordModeration: (verdict: IModerationVerdict) => Promise<void>;
   /** 生成审核的 dataId，默认随机 UUID */
   uuid?: () => string;
-}
-
-/** 改昵称的结果 */
-export interface INameChangeResult {
-  /** 写进 Logto 的昵称；null 表示已清空 */
-  name: string | null;
 }
 
 /** 去掉首尾空白；空串按清空处理 */
@@ -52,7 +47,7 @@ export async function changeName(
   product: ProductCode,
   userId: string,
   name: string | null,
-): Promise<INameChangeResult> {
+): Promise<NameChangedDTO> {
   const normalized = normalizeName(name);
   if (normalized !== null && deps.moderate !== null) {
     let verdict: IModerationVerdict;

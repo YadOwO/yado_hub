@@ -9,6 +9,8 @@
  */
 import { createHash } from 'node:crypto';
 
+import { errorName } from './errors.js';
+
 /** 单个存储请求的默认超时（毫秒） */
 export const STORAGE_REQUEST_TIMEOUT_MS = 10_000;
 
@@ -207,11 +209,6 @@ export function parseListBucketKeys(xml: string): { keys: string[]; isTruncated:
 export function pickXmlText(xml: string, element: string): string | null {
   const text = new RegExp(`<${element}>([\\s\\S]*?)</${element}>`).exec(xml)?.[1]?.trim();
   return text === undefined || text === '' ? null : decodeXmlText(text);
-}
-
-/** 从捕获的异常中取出可安全写入日志的错误名，不带 message */
-function errorName(error: unknown): string {
-  return error instanceof Error ? error.name : 'UnknownError';
 }
 
 /** 从错误 XML 里取一个只含安全字符的短字段（Code、EC），取不到时返回 null；不取 Message 等可能带待签名串的字段 */
