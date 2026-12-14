@@ -7,7 +7,7 @@
  * 文件名是随机 UUID，审核通过、写进 Logto 之前没有任何人知道它的地址，所以没审过的图片不会被公开访问；
  * 审核没通过或中途失败时把刚存的文件删掉。
  *
- * 头像放在 `{环境}/{产品代号}/{Logto 用户 ID}/{uuid}.jpg`，每次都是新文件名，CDN 可以永久缓存。
+ * 头像放在 `{环境}/{产品代号}/{Logto 用户 ID}/{uuid}.jpg`，每次都是新文件名；CDN 只缓存 1 天（见 AVATAR_CACHE_CONTROL），删掉的头像在 CDN 上最多还能看到 1 天。
  *
  * 本文件不 import config/env.ts 与数据库，存储配置、Logto、审核与记录由调用方传入，方便单独测试。
  * 日志只记用户 ID、产品、步骤、状态码或错误名与审核结论，不记图片地址、签名与密钥。
@@ -65,6 +65,15 @@ export const AVATAR_DELETION_STEP = 'avatars';
  * nginx 的 60 秒；所以整步再设一个总时限，和下游服务、Logto 合起来最坏约 58 秒，见 account/deletion.ts。
  */
 export const AVATAR_DELETION_TOTAL_TIMEOUT_MS = 8_000;
+
+/**
+ * 换头像后删旧头像整步（各产品的列举与删除合计）的时限（毫秒）。
+ *
+ * 删旧头像时 Logto 里已经写好新头像，这一步不能把请求拖过 nginx 的 60 秒读超时（否则 App 收到 504 会重试、再上传再审核）；
+ * 最坏约：存文件 10 秒 + 审核 12 秒 + Logto 取 token 与 PATCH 20 秒 + 删旧头像 8 秒 ≈ 50 秒。
+ * 到时限后剩下的请求立即失败，只记日志，这次换头像仍算成功。
+ */
+export const AVATAR_CLEANUP_TOTAL_TIMEOUT_MS = 8_000;
 
 /**
  * 能用作头像路径的用户 ID：只含字母、数字、`_`、`-`，1～128 位。
@@ -136,15 +145,21 @@ async function deleteQuietly(
  */
 async function removeOldAvatars(deps: IAvatarChangeDeps, userId: string, keepKey: string): Promise<void> {
   const store = avatarObjectStore(deps.storage);
+  const deadline = AbortSignal.timeout(AVATAR_CLEANUP_TOTAL_TIMEOUT_MS);
+  /** 各产品的列举与删除共用一个总时限；调用方另传了 signal 时两者任一中止都停下 */
+  const requestOptions: IStorageRequestOptions = {
+    ...deps.storageRequest,
+    signal: deps.storageRequest?.signal === undefined ? deadline : AbortSignal.any([deadline, deps.storageRequest.signal]),
+  };
   for (const product of PRODUCT_CODES) {
     const folder = avatarUserFolder(deps.storage, product, userId);
     try {
       let cursor: string | null = null;
       do {
-        const page = await store.listObjectsPage(folder, cursor, deps.storageRequest);
+        const page = await store.listObjectsPage(folder, cursor, requestOptions);
         const staleKeys = page.keys.filter((key) => key.startsWith(folder) && key !== keepKey);
         if (staleKeys.length > 0) {
-          await store.deleteObjects(staleKeys, deps.storageRequest);
+          await store.deleteObjects(staleKeys, requestOptions);
         }
         cursor = page.nextCursor;
       } while (cursor !== null);
