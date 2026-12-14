@@ -40,6 +40,7 @@ async function runForUserInOrder<T>(userId: string, task: () => Promise<T>): Pro
 /**
  * 换头像，见 avatar.ts 的 changeAvatar。
  *
+ * @throws 403 ACCOUNT_DELETED：改资料与注销同时发生、注销先完成
  * @throws 503 SERVICE_NOT_CONFIGURED：没配头像存储或 Logto M2M 凭证
  */
 export async function changeUserAvatar(product: ProductCode, userId: string, jpeg: Uint8Array): Promise<AvatarChangedDTO> {
@@ -67,6 +68,7 @@ export async function changeUserAvatar(product: ProductCode, userId: string, jpe
 /**
  * 改昵称，见 name.ts 的 changeName。
  *
+ * @throws 403 ACCOUNT_DELETED：改资料与注销同时发生、注销先完成
  * @throws 503 SERVICE_NOT_CONFIGURED：没配 Logto M2M 凭证
  */
 export async function changeUserName(product: ProductCode, userId: string, name: string | null): Promise<NameChangedDTO> {

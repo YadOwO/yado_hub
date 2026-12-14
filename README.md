@@ -147,7 +147,7 @@ agentd 用（机器凭证，不是 Logto 登录）：
 | 400 | `IDENTITY_VERIFICATION_FAILED` | 注销前验证身份没通过，`details.reason`：`wrong_password`、`code_mismatch`、`code_invalid`、`email_unavailable`、`login_not_recent` |
 | 401 | `UNAUTHORIZED` | token 缺失或无效，或账号已注销（注销名单里的用户） |
 | 403 | `FORBIDDEN` | 不是管理员 |
-| 403 | `ACCOUNT_DELETED` | 发消息或授权数据联动与注销同时发生、注销先完成 |
+| 403 | `ACCOUNT_DELETED` | 发消息、授权数据联动、换头像或改昵称与注销同时发生、注销先完成 |
 | 403 | `ACCOUNT_VERIFICATION_REQUIRED` | 注销票据无效、已过期或不属于当前用户，App 回到验证身份这一步 |
 | 403 | `DATA_LINK_NOT_GRANTED` | 取联动汇总时用户没授权（或已取消） |
 | 404 | `NOT_FOUND` | 对话或反馈单不存在 |

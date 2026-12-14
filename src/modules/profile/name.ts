@@ -39,6 +39,7 @@ export function normalizeName(name: string | null): string | null {
  * 长度与字符的校验由路由的 Zod 契约做，这里不再重复。
  *
  * @throws 422 CONTENT_REJECTED（details.field 为 name）：审核没通过
+ * @throws 403 ACCOUNT_DELETED：用户已在注销名单里（审核期间注销先完成），没写 Logto
  * @throws 502 CONTENT_MODERATION_UNAVAILABLE：调审核服务失败
  * @throws 502 PROFILE_UPDATE_FAILED：写 Logto 失败
  */
