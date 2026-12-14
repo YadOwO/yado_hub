@@ -2,7 +2,8 @@
  * 头像：换头像、注销时删掉用户的全部头像。
  *
  * 换头像由 hub 一手办完，App 只把 JPEG 交上来：
- * 存进 OSS → （配了内容审核时）生成 5 分钟的临时下载地址交给阿里云审核 → 通过后写进 Logto → 删掉这个用户的旧头像。
+ * 存进对象存储（广州与 dev 是阿里云 OSS，美国是腾讯云 COS）→ （配了内容审核时）生成 5 分钟的临时下载地址交给阿里云审核
+ * → 通过后写进 Logto → 删掉这个用户的旧头像。
  * 文件名是随机 UUID，审核通过、写进 Logto 之前没有任何人知道它的地址，所以没审过的图片不会被公开访问；
  * 审核没通过或中途失败时把刚存的文件删掉。
  *
@@ -25,18 +26,17 @@ import {
   payloadTooLarge,
   profileUpdateFailed,
 } from '../../shared/errors.js';
+import { createCosStore } from '../../shared/cos.js';
 import type { ILogtoManagementClient } from '../../shared/logto-management.js';
 import {
-  deleteOssObjects,
-  deleteOssObjectsWithPrefix,
-  listOssObjectsPage,
-  OSS_REQUEST_TIMEOUT_MS,
-  OssRequestError,
-  ossUriEncode,
-  presignOssGetUrl,
-  putOssObject,
-  type IOssRequestOptions,
-} from '../../shared/oss.js';
+  deleteObjectsWithPrefix,
+  STORAGE_REQUEST_TIMEOUT_MS,
+  StorageRequestError,
+  uriEncode,
+  type IObjectStore,
+  type IStorageRequestOptions,
+} from '../../shared/object-storage.js';
+import { createOssStore } from '../../shared/oss.js';
 
 /** 头像只接受 JPEG，App 上传前统一转成 JPEG */
 export const AVATAR_CONTENT_TYPE = 'image/jpeg';
@@ -56,7 +56,7 @@ export const AVATAR_DELETION_STEP = 'avatars';
 /**
  * 删头像整步（各产品的列举与删除合计）的时限（毫秒）。
  *
- * 单个 OSS 请求最多 10 秒，但一步里至少有「每个产品列一次 + 有文件时删一次」好几个请求，逐个 10 秒会让注销总时长超过
+ * 单个存储请求最多 10 秒，但一步里至少有「每个产品列一次 + 有文件时删一次」好几个请求，逐个 10 秒会让注销总时长超过
  * nginx 的 60 秒；所以整步再设一个总时限，和下游服务、Logto 合起来最坏约 58 秒，见 account/deletion.ts。
  */
 export const AVATAR_DELETION_TOTAL_TIMEOUT_MS = 8_000;
@@ -80,6 +80,11 @@ export function avatarUserFolder(storage: Pick<IAvatarStorageConfig, 'env'>, pro
   return `${storage.env}/${product}/${userId}/`;
 }
 
+/** 按配置选阿里云 OSS 或腾讯云 COS */
+export function avatarObjectStore(storage: IAvatarStorageConfig): IObjectStore {
+  return storage.provider === 'tencent-cos' ? createCosStore(storage) : createOssStore(storage);
+}
+
 /** 判断文件内容是不是 JPEG（只看开头的标记，图片能不能解码交给审核服务和 App） */
 export function isJpeg(bytes: Uint8Array): boolean {
   return JPEG_MAGIC.every((byte, index) => bytes[index] === byte);
@@ -95,8 +100,8 @@ export interface IAvatarChangeDeps {
   moderate: ((imageUrl: string, dataId: string) => Promise<IModerationVerdict>) | null;
   /** 记下一次审核结论（合规记录） */
   recordModeration: (verdict: IModerationVerdict) => Promise<void>;
-  /** OSS 请求的可选项，测试时注入假 fetch 与固定时间 */
-  oss?: IOssRequestOptions;
+  /** 存储请求的可选项，测试时注入假 fetch 与固定时间 */
+  storageRequest?: IStorageRequestOptions;
   /** 生成文件名，默认随机 UUID */
   uuid?: () => string;
 }
@@ -119,7 +124,7 @@ async function deleteQuietly(
   context: { userId: string; product: ProductCode },
 ): Promise<void> {
   try {
-    await deleteOssObjects(deps.storage, [key], deps.oss);
+    await avatarObjectStore(deps.storage).deleteObjects([key], deps.storageRequest);
   } catch (error) {
     logAvatar('error', { event: 'avatar_discard_failed', ...context, ...describeFailure(error) });
   }
@@ -129,18 +134,19 @@ async function deleteQuietly(
  * 删掉这个用户在各产品文件夹里除 keepKey 以外的头像（换头像后旧的就没人引用了）；失败只记日志，不影响这次换头像。
  */
 async function removeOldAvatars(deps: IAvatarChangeDeps, userId: string, keepKey: string): Promise<void> {
+  const store = avatarObjectStore(deps.storage);
   for (const product of PRODUCT_CODES) {
     const folder = avatarUserFolder(deps.storage, product, userId);
     try {
-      let continuationToken: string | null = null;
+      let cursor: string | null = null;
       do {
-        const page = await listOssObjectsPage(deps.storage, folder, continuationToken, deps.oss);
+        const page = await store.listObjectsPage(folder, cursor, deps.storageRequest);
         const staleKeys = page.keys.filter((key) => key.startsWith(folder) && key !== keepKey);
         if (staleKeys.length > 0) {
-          await deleteOssObjects(deps.storage, staleKeys, deps.oss);
+          await store.deleteObjects(staleKeys, deps.storageRequest);
         }
-        continuationToken = page.nextContinuationToken;
-      } while (continuationToken !== null);
+        cursor = page.nextCursor;
+      } while (cursor !== null);
     } catch (error) {
       logAvatar('error', { event: 'avatar_cleanup_failed', userId, product, ...describeFailure(error) });
     }
@@ -148,7 +154,7 @@ async function removeOldAvatars(deps: IAvatarChangeDeps, userId: string, keepKey
 }
 
 /**
- * 换头像：校验 → 存进 OSS → 审核（配了时）→ 写进 Logto → 删旧头像。
+ * 换头像：校验 → 存进对象存储 → 审核（配了时）→ 写进 Logto → 删旧头像。
  *
  * 同一用户的两次换头像不能并发（后完成的那次删旧头像时会删掉先完成那次的文件），由调用方按用户串行。
  *
@@ -176,14 +182,14 @@ export async function changeAvatar(
 
   const id = (deps.uuid?.() ?? randomUUID()).toLowerCase();
   const key = `${avatarUserFolder(deps.storage, product, userId)}${id}.jpg`;
-  const avatarUrl = `${deps.storage.publicBaseUrl}/${ossUriEncode(key, true)}`;
+  const avatarUrl = `${deps.storage.publicBaseUrl}/${uriEncode(key, true)}`;
   const context = { userId, product };
+  const store = avatarObjectStore(deps.storage);
 
   try {
-    await putOssObject(
-      deps.storage,
+    await store.putObject(
       { objectKey: key, body: jpeg, contentType: AVATAR_CONTENT_TYPE, cacheControl: AVATAR_CACHE_CONTROL },
-      deps.oss,
+      deps.storageRequest,
     );
   } catch (error) {
     logAvatar('error', { event: 'avatar_change_failed', step: 'put', ...context, ...describeFailure(error) });
@@ -192,8 +198,8 @@ export async function changeAvatar(
 
   try {
     if (deps.moderate !== null) {
-      const now = deps.oss?.now?.() ?? new Date();
-      const imageUrl = presignOssGetUrl(deps.storage, key, now, AVATAR_MODERATION_URL_TTL_SECONDS);
+      const now = deps.storageRequest?.now?.() ?? new Date();
+      const imageUrl = store.presignGetUrl(key, now, AVATAR_MODERATION_URL_TTL_SECONDS);
       let verdict: IModerationVerdict;
       try {
         verdict = await deps.moderate(imageUrl, id);
@@ -229,7 +235,7 @@ export async function changeAvatar(
 export interface IAvatarDeletionOptions {
   /** 发请求用的 fetch，默认是全局 fetch */
   fetch?: typeof fetch;
-  /** 单个 OSS 请求的超时（毫秒），默认 10 秒 */
+  /** 单个存储请求的超时（毫秒），默认 10 秒 */
   requestTimeoutMs?: number;
   /** 整步的时限（毫秒），默认 AVATAR_DELETION_TOTAL_TIMEOUT_MS */
   totalTimeoutMs?: number;
@@ -237,9 +243,9 @@ export interface IAvatarDeletionOptions {
   now?: () => Date;
 }
 
-/** 从捕获的异常中取出可安全写入日志的说明：OSS、审核请求失败带操作与说明，其他只带错误名 */
+/** 从捕获的异常中取出可安全写入日志的说明：存储、审核请求失败带操作与说明，其他只带错误名 */
 function describeFailure(error: unknown): Record<string, string> {
-  if (error instanceof OssRequestError) {
+  if (error instanceof StorageRequestError) {
     return { operation: error.operation, detail: error.detail };
   }
   if (error instanceof ContentModerationError) {
@@ -251,11 +257,11 @@ function describeFailure(error: unknown): Record<string, string> {
 /**
  * 删掉用户在本环境下各产品文件夹里的全部头像，返回删除的文件数；已经没有文件时返回 0，可以重复调用。
  *
- * 按 PRODUCT_CODES 依次处理 `{环境}/{代号}/{用户 ID}/`：ListObjectsV2 列出、DeleteMultipleObjects 删除，按页翻完。
+ * 按 PRODUCT_CODES 依次处理 `{环境}/{代号}/{用户 ID}/`：列出、批量删除，按页翻完。
  * 用户 ID 不能用作头像路径时直接返回 0：这样的用户换不了头像，不会有文件，也不能拿它拼前缀。
  * 日志只记用户 ID、产品、操作、状态码或错误名，不记签名与密钥。
  *
- * @throws 502 ACCOUNT_DELETION_FAILED（details.step 为 avatars）：任何一个 OSS 请求失败或超时
+ * @throws 502 ACCOUNT_DELETION_FAILED（details.step 为 avatars）：任何一个存储请求失败或超时
  */
 export async function deleteUserAvatars(
   storage: IAvatarStorageConfig,
@@ -269,14 +275,15 @@ export async function deleteUserAvatars(
   const requestOptions = {
     ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
     ...(options.now === undefined ? {} : { now: options.now }),
-    timeoutMs: options.requestTimeoutMs ?? OSS_REQUEST_TIMEOUT_MS,
+    timeoutMs: options.requestTimeoutMs ?? STORAGE_REQUEST_TIMEOUT_MS,
     signal: deadline,
   };
 
+  const store = avatarObjectStore(storage);
   let deletedCount = 0;
   for (const product of PRODUCT_CODES) {
     try {
-      deletedCount += await deleteOssObjectsWithPrefix(storage, avatarUserFolder(storage, product, userId), requestOptions);
+      deletedCount += await deleteObjectsWithPrefix(store, avatarUserFolder(storage, product, userId), requestOptions);
     } catch (error) {
       console.error(JSON.stringify({ event: 'avatar_deletion_failed', userId, product, ...describeFailure(error) }));
       throw accountDeletionFailed(AVATAR_DELETION_STEP);

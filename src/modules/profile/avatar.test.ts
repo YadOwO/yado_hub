@@ -9,6 +9,7 @@ import { changeAvatar, deleteUserAvatars, isJpeg, type IAvatarChangeDeps } from 
 
 /** 测试用的存储配置，密钥是假的 */
 const STORAGE: IAvatarStorageConfig = {
+  provider: 'aliyun-oss',
   env: 'dev',
   bucket: 'yado-avatars',
   region: 'cn-guangzhou',
@@ -98,7 +99,7 @@ function buildDeps(
       recorded.push(verdict);
       return Promise.resolve();
     },
-    oss: { fetch: oss.fetch, now: () => new Date('2026-12-14T08:00:00.000Z') },
+    storageRequest: { fetch: oss.fetch, now: () => new Date('2026-12-14T08:00:00.000Z') },
     uuid: () => UUID,
     logtoCalls,
     recorded,
@@ -215,6 +216,36 @@ describe('changeAvatar', () => {
       await assert.rejects(changeAvatar(deps, 'yadoa', userId, JPEG), isAppError(400, ErrorCode.BadRequest), userId);
     }
     assert.deepEqual(oss.calls, []);
+  });
+
+  it('腾讯云 COS：存到 COS 的桶，送审用 COS 的临时下载地址，公开地址用桶的默认域名', async () => {
+    const oss = new FakeAvatarOss(['dev/yadoa/user_1/old.jpg']);
+    const hosts: string[] = [];
+    const cosStorage: IAvatarStorageConfig = {
+      provider: 'tencent-cos',
+      env: 'dev',
+      bucket: 'yado-avatars-1250000000',
+      region: 'na-siliconvalley',
+      accessKeyId: 'AKIDtest',
+      accessKeySecret: 'test-secret',
+      publicBaseUrl: 'https://yado-avatars-1250000000.cos.na-siliconvalley.myqcloud.com',
+    };
+    const deps = {
+      ...buildDeps(oss, { moderate: () => Promise.resolve(ALLOWED) }),
+      storage: cosStorage,
+    };
+    deps.storageRequest = {
+      ...deps.storageRequest,
+      fetch: (input, init) => {
+        hosts.push(new URL(String(input)).host);
+        return oss.fetch(input, init);
+      },
+    };
+    const result = await changeAvatar(deps, 'yadoa', 'user_1', JPEG);
+    assert.equal(result.avatarUrl, `https://yado-avatars-1250000000.cos.na-siliconvalley.myqcloud.com/${KEY}`);
+    assert.ok(hosts.length > 0 && hosts.every((host) => host === 'yado-avatars-1250000000.cos.na-siliconvalley.myqcloud.com'));
+    assert.ok(deps.moderatedUrls[0]?.includes('q-sign-algorithm=sha1'));
+    assert.deepEqual(oss.calls.slice(0, 3), [`PUT ${KEY}`, 'GET dev/yadoa/user_1/', 'POST delete dev/yadoa/user_1/old.jpg']);
   });
 
   it('isJpeg 只看开头的标记', () => {

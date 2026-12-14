@@ -122,19 +122,24 @@ const envSchema = z.object({
   EXCHANGE_RATES_MIRROR_URL: optionalHttpUrl,
 
   /**
-   * 头像 OSS 的 RAM 用户 AccessKey ID：换头像时存文件、给审核服务生成临时下载地址、删旧头像，注销时删头像。
-   * 与 AVATAR_OSS_ACCESS_KEY_SECRET 都配了才启用；没启用时换头像返回 503，注销时跳过删头像。
+   * 头像存储服务商：aliyun-oss（默认，广州服务器与 dev）或 tencent-cos（美国服务器）。
    */
-  AVATAR_OSS_ACCESS_KEY_ID: optionalNonEmptyString,
-  /** 头像 OSS 的 RAM 用户 AccessKey Secret，与 AVATAR_OSS_ACCESS_KEY_ID 成对配置 */
-  AVATAR_OSS_ACCESS_KEY_SECRET: optionalNonEmptyString,
+  AVATAR_STORAGE: optionalNonEmptyString,
+  /**
+   * 头像存储子账号的 AccessKey ID（阿里云 RAM 用户的 AccessKey ID / 腾讯云子用户的 SecretId）：换头像时存文件、
+   * 给审核服务生成临时下载地址、删旧头像，注销时删头像。与 AVATAR_ACCESS_KEY_SECRET 都配了才启用；
+   * 没启用时换头像返回 503，注销时跳过删头像。
+   */
+  AVATAR_ACCESS_KEY_ID: optionalNonEmptyString,
+  /** 头像存储子账号的 AccessKey Secret（腾讯云 SecretKey），与 AVATAR_ACCESS_KEY_ID 成对配置 */
+  AVATAR_ACCESS_KEY_SECRET: optionalNonEmptyString,
   /** 头像所在的环境文件夹：dev 或 prod；启用头像存储时必填 */
   AVATAR_ENV: optionalNonEmptyString,
-  /** 头像所在的 OSS 桶，默认 yado-avatars（广州）；美国服务器填美国的桶 */
-  AVATAR_OSS_BUCKET: optionalNonEmptyString,
-  /** 桶所在地域，不带 oss- 前缀，默认 cn-guangzhou */
-  AVATAR_OSS_REGION: optionalNonEmptyString,
-  /** 头像公开访问地址（桶私有，只经这个域名公开读），默认 https://avatar.yado1225.top */
+  /** 头像所在的桶：阿里云默认 yado-avatars（广州）；腾讯云必填，带 APPID，例如 yado-avatars-1250000000 */
+  AVATAR_BUCKET: optionalNonEmptyString,
+  /** 桶所在地域：阿里云不带 oss- 前缀，默认 cn-guangzhou；腾讯云必填，例如 na-siliconvalley */
+  AVATAR_REGION: optionalNonEmptyString,
+  /** 头像公开访问地址：阿里云默认 https://avatar.yado1225.top（CDN 域名）；腾讯云默认是桶的默认域名 */
   AVATAR_PUBLIC_BASE_URL: optionalNonEmptyString,
 
   /**
@@ -238,7 +243,7 @@ export const env = {
   dataLinkSources,
   /** 能用数据联动的用户 ID 集合；为空表示所有用户都能用 */
   dataLinkUserIds: new Set(splitCommaSeparated(raw.DATA_LINK_USERS)),
-  /** 头像存储（OSS）配置；两个 AccessKey 都配了才有值，否则为 null（换头像返回 503、注销跳过删头像）。含密钥，不可写入日志 */
+  /** 头像存储（阿里云 OSS 或腾讯云 COS）配置；两个 AccessKey 都配了才有值，否则为 null（换头像返回 503、注销跳过删头像）。含密钥，不可写入日志 */
   avatarStorage: avatarStorageResult.ok ? avatarStorageResult.storage : null,
   /** 内容审核配置；两个 AccessKey 都配了才有值，否则为 null（头像、昵称不经审核直接保存）。含密钥，不可写入日志 */
   contentModeration: contentModerationResult.ok ? contentModerationResult.config : null,

@@ -3,27 +3,30 @@ import { describe, it } from 'node:test';
 
 import {
   buildDeleteObjectsBody,
+  contentMd5,
+  deleteObjectsWithPrefix,
+  StorageRequestError,
+  uriEncode,
+  type IStorageBucketConfig,
+} from './object-storage.js';
+import {
+  createOssStore,
   deleteOssObjects,
-  deleteOssObjectsWithPrefix,
   deriveOssSigningKey,
   formatOssDateTime,
   listOssObjectsPage,
-  ossContentMd5,
-  ossUriEncode,
-  OssRequestError,
   parseListObjectsV2Response,
   presignOssGetUrl,
   presignOssRequest,
   putOssObject,
   signOssRequest,
-  type IOssConfig,
 } from './oss.js';
 
 /** 阿里云官方 Go SDK（alibabacloud-oss-go-sdk-v2 的 oss/signer/signer_test.go）测试用的配置 */
-const SDK_CONFIG: IOssConfig = { bucket: 'bucket', region: 'cn-hangzhou', accessKeyId: 'ak', accessKeySecret: 'sk' };
+const SDK_CONFIG: IStorageBucketConfig = { bucket: 'bucket', region: 'cn-hangzhou', accessKeyId: 'ak', accessKeySecret: 'sk' };
 
 /** 本项目的测试配置，密钥是假的 */
-const CONFIG: IOssConfig = {
+const CONFIG: IStorageBucketConfig = {
   bucket: 'yado-avatars',
   region: 'cn-guangzhou',
   accessKeyId: 'LTAItestid',
@@ -57,10 +60,10 @@ describe('V4 签名', () => {
   });
 
   it('RFC 3986 编码：路径保留 /，查询参数编码 /，! * ( ) \' 也要编码', () => {
-    assert.equal(ossUriEncode('a b/c+d~e.f_g-h', true), 'a%20b/c%2Bd~e.f_g-h');
-    assert.equal(ossUriEncode('a/b', false), 'a%2Fb');
-    assert.equal(ossUriEncode("!*()'", false), '%21%2A%28%29%27');
-    assert.equal(ossUriEncode('头像', true), '%E5%A4%B4%E5%83%8F');
+    assert.equal(uriEncode('a b/c+d~e.f_g-h', true), 'a%20b/c%2Bd~e.f_g-h');
+    assert.equal(uriEncode('a/b', false), 'a%2Fb');
+    assert.equal(uriEncode("!*()'", false), '%21%2A%28%29%27');
+    assert.equal(uriEncode('头像', true), '%E5%A4%B4%E5%83%8F');
   });
 
   it('与官方 Go SDK 的测试向量一致（TestV4AuthHeader）', () => {
@@ -196,15 +199,15 @@ function listXml(keys: string[], nextToken: string | null): string {
 describe('parseListObjectsV2Response', () => {
   it('取出每个 Key，还原 XML 实体', () => {
     const page = parseListObjectsV2Response(listXml(['dev/yadoa/u1/a.jpg', 'dev/yadoa/u1/b&amp;c&#x4E2D;.jpg'], null));
-    assert.deepEqual(page, { keys: ['dev/yadoa/u1/a.jpg', 'dev/yadoa/u1/b&c中.jpg'], nextContinuationToken: null });
+    assert.deepEqual(page, { keys: ['dev/yadoa/u1/a.jpg', 'dev/yadoa/u1/b&c中.jpg'], nextCursor: null });
   });
 
   it('没有文件时返回空列表', () => {
-    assert.deepEqual(parseListObjectsV2Response(listXml([], null)), { keys: [], nextContinuationToken: null });
+    assert.deepEqual(parseListObjectsV2Response(listXml([], null)), { keys: [], nextCursor: null });
   });
 
   it('IsTruncated 为 true 时取出翻页标记', () => {
-    assert.equal(parseListObjectsV2Response(listXml(['dev/yadoa/u1/a.jpg'], 'CgJiYw--')).nextContinuationToken, 'CgJiYw--');
+    assert.equal(parseListObjectsV2Response(listXml(['dev/yadoa/u1/a.jpg'], 'CgJiYw--')).nextCursor, 'CgJiYw--');
   });
 
   it('IsTruncated 为 true 却没有翻页标记、不是 ListBucketResult 时抛错', () => {
@@ -224,7 +227,7 @@ describe('批量删除的请求体', () => {
         '<Object><Key>dev/yadoa/u1/a.jpg</Key></Object><Object><Key>a&amp;b&lt;c&gt;.jpg</Key></Object></Delete>',
     );
     // 期望值由独立脚本算出
-    assert.equal(ossContentMd5(body), 'VvfnEw3/xYeLQrx/Asxgpw==');
+    assert.equal(contentMd5(body), 'VvfnEw3/xYeLQrx/Asxgpw==');
   });
 });
 
@@ -292,16 +295,16 @@ describe('listOssObjectsPage / deleteOssObjects', () => {
     assert.equal(request?.method, 'POST');
     assert.equal(request?.url, 'https://yado-avatars.oss-cn-guangzhou.aliyuncs.com/?delete');
     assert.equal(request?.body, buildDeleteObjectsBody(['dev/yadoa/u1/a.jpg']));
-    assert.equal(request?.headers['content-md5'], ossContentMd5(request?.body ?? ''));
+    assert.equal(request?.headers['content-md5'], contentMd5(request?.body ?? ''));
     assert.equal(request?.headers['content-type'], 'application/xml');
   });
 
-  it('非 2xx 抛 OssRequestError，只带状态码与 OSS 错误码，不带正文', async () => {
+  it('非 2xx 抛 StorageRequestError，只带状态码与 OSS 错误码，不带正文', async () => {
     const oss = new FakeOss([], [403]);
     await assert.rejects(
       deleteOssObjects(CONFIG, ['dev/yadoa/u1/a.jpg'], { fetch: oss.fetch }),
       (error: unknown) =>
-        error instanceof OssRequestError &&
+        error instanceof StorageRequestError &&
         error.operation === 'delete_objects' &&
         error.detail === 'HTTP 403 AccessDenied' &&
         !error.message.includes('secret stuff'),
@@ -311,7 +314,7 @@ describe('listOssObjectsPage / deleteOssObjects', () => {
   it('简单模式的响应里出现 Error 元素时按失败处理', async () => {
     const fetchWithErrors: typeof fetch = () =>
       Promise.resolve(new Response('<DeleteResult><Error><Key>a</Key></Error></DeleteResult>', { status: 200 }));
-    await assert.rejects(deleteOssObjects(CONFIG, ['a'], { fetch: fetchWithErrors }), OssRequestError);
+    await assert.rejects(deleteOssObjects(CONFIG, ['a'], { fetch: fetchWithErrors }), StorageRequestError);
   });
 
   it('一次删除超过 1000 个或 0 个时拒绝', async () => {
@@ -321,11 +324,11 @@ describe('listOssObjectsPage / deleteOssObjects', () => {
     assert.equal(oss.requests.length, 0);
   });
 
-  it('网络错误抛 OssRequestError，带错误名', async () => {
+  it('网络错误抛 StorageRequestError，带错误名', async () => {
     const failing: typeof fetch = () => Promise.reject(new TypeError('fetch failed'));
     await assert.rejects(
       listOssObjectsPage(CONFIG, 'dev/yadoa/u1/', null, { fetch: failing }),
-      (error: unknown) => error instanceof OssRequestError && error.detail === 'TypeError',
+      (error: unknown) => error instanceof StorageRequestError && error.detail === 'TypeError',
     );
   });
 });
@@ -348,29 +351,29 @@ describe('putOssObject', () => {
     assert.equal(request?.url, 'https://yado-avatars.oss-cn-guangzhou.aliyuncs.com/prod/yadoa/u1/a.jpg');
     assert.equal(request?.body, body);
     assert.equal(request?.headers['content-type'], 'image/jpeg');
-    assert.equal(request?.headers['content-md5'], ossContentMd5(body));
+    assert.equal(request?.headers['content-md5'], contentMd5(body));
     assert.equal(request?.headers['x-oss-forbid-overwrite'], 'true');
     assert.equal(request?.headers['cache-control'], 'public, max-age=31536000');
     assert.match(request?.headers.authorization ?? '', /^OSS4-HMAC-SHA256 Credential=LTAItestid\//);
   });
 
-  it('非 2xx 抛 OssRequestError（put_object），带 OSS 错误码', async () => {
+  it('非 2xx 抛 StorageRequestError（put_object），带 OSS 错误码', async () => {
     const fakeFetch: typeof fetch = () =>
       Promise.resolve(new Response('<Error><Code>FileAlreadyExists</Code></Error>', { status: 409 }));
     await assert.rejects(
       putOssObject(CONFIG, { objectKey: 'a.jpg', body: new Uint8Array([1]), contentType: 'image/jpeg' }, { fetch: fakeFetch }),
-      (error) => error instanceof OssRequestError && error.operation === 'put_object' && error.detail === 'HTTP 409 FileAlreadyExists',
+      (error) => error instanceof StorageRequestError && error.operation === 'put_object' && error.detail === 'HTTP 409 FileAlreadyExists',
     );
   });
 });
 
-describe('deleteOssObjectsWithPrefix', () => {
+describe('deleteObjectsWithPrefix（OSS）', () => {
   it('按页列举、逐页删除，返回删除的文件数', async () => {
     const oss = new FakeOss([
       listXml(['dev/yadoa/u1/a.jpg', 'dev/yadoa/u1/b.jpg'], 'page-2'),
       listXml(['dev/yadoa/u1/c.jpg'], null),
     ]);
-    const count = await deleteOssObjectsWithPrefix(CONFIG, 'dev/yadoa/u1/', { fetch: oss.fetch });
+    const count = await deleteObjectsWithPrefix(createOssStore(CONFIG), 'dev/yadoa/u1/', { fetch: oss.fetch });
     assert.equal(count, 3);
     assert.deepEqual(
       oss.requests.map((request) => `${request.method} ${new URL(request.url).search}`),
@@ -387,21 +390,21 @@ describe('deleteOssObjectsWithPrefix', () => {
 
   it('没有文件时只列一次、不发删除，返回 0', async () => {
     const oss = new FakeOss([listXml([], null)]);
-    assert.equal(await deleteOssObjectsWithPrefix(CONFIG, 'dev/yadoa/u1/', { fetch: oss.fetch }), 0);
+    assert.equal(await deleteObjectsWithPrefix(createOssStore(CONFIG), 'dev/yadoa/u1/', { fetch: oss.fetch }), 0);
     assert.equal(oss.requests.length, 1);
   });
 
   it('列表里出现前缀以外的文件时不删，直接失败', async () => {
     const oss = new FakeOss([listXml(['dev/yadoa/u10/a.jpg'], null)]);
-    await assert.rejects(deleteOssObjectsWithPrefix(CONFIG, 'dev/yadoa/u1/', { fetch: oss.fetch }), OssRequestError);
+    await assert.rejects(deleteObjectsWithPrefix(createOssStore(CONFIG), 'dev/yadoa/u1/', { fetch: oss.fetch }), StorageRequestError);
     assert.equal(oss.requests.length, 1);
   });
 
   it('前缀必须是以 / 结尾的文件夹，不能是根', async () => {
     const oss = new FakeOss([]);
-    await assert.rejects(deleteOssObjectsWithPrefix(CONFIG, '', { fetch: oss.fetch }));
-    await assert.rejects(deleteOssObjectsWithPrefix(CONFIG, '/', { fetch: oss.fetch }));
-    await assert.rejects(deleteOssObjectsWithPrefix(CONFIG, 'dev/yadoa/u1', { fetch: oss.fetch }));
+    await assert.rejects(deleteObjectsWithPrefix(createOssStore(CONFIG), '', { fetch: oss.fetch }));
+    await assert.rejects(deleteObjectsWithPrefix(createOssStore(CONFIG), '/', { fetch: oss.fetch }));
+    await assert.rejects(deleteObjectsWithPrefix(createOssStore(CONFIG), 'dev/yadoa/u1', { fetch: oss.fetch }));
     assert.equal(oss.requests.length, 0);
   });
 });

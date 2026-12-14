@@ -13,7 +13,7 @@
  */
 import { createHmac, randomUUID } from 'node:crypto';
 
-import { ossUriEncode } from './oss.js';
+import { uriEncode } from './object-storage.js';
 
 /** 内容安全增强版的 API 版本 */
 const GREEN_API_VERSION = '2022-03-02';
@@ -104,9 +104,9 @@ export function formatGreenTimestamp(date: Date): string {
 export function signAliyunRpc(method: 'GET' | 'POST', params: Readonly<Record<string, string>>, accessKeySecret: string): string {
   const canonicalQuery = Object.keys(params)
     .sort()
-    .map((name) => `${ossUriEncode(name, false)}=${ossUriEncode(params[name] ?? '', false)}`)
+    .map((name) => `${uriEncode(name, false)}=${uriEncode(params[name] ?? '', false)}`)
     .join('&');
-  const stringToSign = `${method}&${ossUriEncode('/', false)}&${ossUriEncode(canonicalQuery, false)}`;
+  const stringToSign = `${method}&${uriEncode('/', false)}&${uriEncode(canonicalQuery, false)}`;
   return createHmac('sha1', `${accessKeySecret}&`).update(stringToSign, 'utf8').digest('base64');
 }
 
@@ -194,7 +194,7 @@ async function callModeration(
   };
   params.Signature = signAliyunRpc('POST', params, config.accessKeySecret);
   const body = Object.entries(params)
-    .map(([name, value]) => `${ossUriEncode(name, false)}=${ossUriEncode(value, false)}`)
+    .map(([name, value]) => `${uriEncode(name, false)}=${uriEncode(value, false)}`)
     .join('&');
 
   let status: number;
