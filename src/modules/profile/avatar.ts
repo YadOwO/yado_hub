@@ -44,8 +44,11 @@ export const AVATAR_CONTENT_TYPE = 'image/jpeg';
 /** 头像文件大小上限：1 MiB */
 export const AVATAR_MAX_BYTES = 1_048_576;
 
-/** 头像文件的 Cache-Control：每次都是新文件名、内容不会变，CDN 与 App 可以一直缓存 */
-export const AVATAR_CACHE_CONTROL = 'public, max-age=31536000, immutable';
+/**
+ * 头像文件的 Cache-Control：缓存 1 天。每次都是新文件名、内容不会变，本可以缓存很久；
+ * 但删掉的头像（换掉的旧头像、注销用户的头像）在 CDN 缓存里还能按旧地址打开，缓存时间就是删了之后还能看到的最长时间。
+ */
+export const AVATAR_CACHE_CONTROL = 'public, max-age=86400';
 
 /** 给审核服务的临时下载地址的有效期（秒）；审核服务要在 3 秒内下载完，5 分钟足够 */
 export const AVATAR_MODERATION_URL_TTL_SECONDS = 300;
