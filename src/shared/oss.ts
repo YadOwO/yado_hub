@@ -84,6 +84,17 @@ function signWithKey(signingKey: Buffer, stringToSign: string): string {
   return createHmac('sha256', signingKey).update(stringToSign, 'utf8').digest('hex');
 }
 
+/** 按 V4 规则对规范请求算签名：拼出待签名串（版本、时间、范围、规范请求的 SHA-256），再用当天的签名密钥做 HMAC */
+function computeOssSignature(config: IStorageBucketConfig, dateTime: string, scope: string, canonicalRequest: string): string {
+  const stringToSign = [
+    OSS_SIGNATURE_VERSION,
+    dateTime,
+    scope,
+    createHash('sha256').update(canonicalRequest, 'utf8').digest('hex'),
+  ].join('\n');
+  return signWithKey(deriveOssSigningKey(config.accessKeySecret, dateTime.slice(0, 8), config.region), stringToSign);
+}
+
 // MARK: - 请求头里的 V4 签名
 
 /** 要签名的一个 HTTP 请求 */
@@ -159,13 +170,7 @@ export function signOssRequest(config: IStorageBucketConfig, input: IOssRequestI
 
   const encodedKey = input.objectKey === undefined ? '' : uriEncode(input.objectKey, true);
   const canonicalRequest = buildOssCanonicalRequest(input.method, `/${config.bucket}/${encodedKey}`, input.query, headers);
-  const stringToSign = [
-    OSS_SIGNATURE_VERSION,
-    dateTime,
-    scope,
-    createHash('sha256').update(canonicalRequest, 'utf8').digest('hex'),
-  ].join('\n');
-  const signature = signWithKey(deriveOssSigningKey(config.accessKeySecret, day, config.region), stringToSign);
+  const signature = computeOssSignature(config, dateTime, scope, canonicalRequest);
   headers.authorization = `${OSS_SIGNATURE_VERSION} Credential=${config.accessKeyId}/${scope},Signature=${signature}`;
 
   const queryString = input.query.map((pair) => encodeQueryPair(pair).text).join('&');
@@ -224,13 +229,7 @@ export function presignOssRequest(config: IStorageBucketConfig, input: IOssPresi
   ];
   const encodedKey = uriEncode(input.objectKey, true);
   const canonicalRequest = buildOssCanonicalRequest(input.method, `/${config.bucket}/${encodedKey}`, query, input.headers);
-  const stringToSign = [
-    OSS_SIGNATURE_VERSION,
-    dateTime,
-    scope,
-    createHash('sha256').update(canonicalRequest, 'utf8').digest('hex'),
-  ].join('\n');
-  const signature = signWithKey(deriveOssSigningKey(config.accessKeySecret, day, config.region), stringToSign);
+  const signature = computeOssSignature(config, dateTime, scope, canonicalRequest);
   const queryString = [...query, ['x-oss-signature', signature] as const]
     .map((pair) => encodeQueryPair(pair).text)
     .join('&');

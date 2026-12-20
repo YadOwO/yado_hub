@@ -1,6 +1,7 @@
 /**
  * 昵称：（配了内容审核时）先审再写进 Logto。清空昵称不用审。
  *
+ * 审核、合规记录与审核日志的流程和换头像共用 moderation.ts。
  * 本文件不 import config/env.ts 与数据库，Logto、审核与记录由调用方传入，方便单独测试。
  * 日志只记用户 ID、产品与审核结论，不记昵称原文。
  */
@@ -8,9 +9,8 @@ import { randomUUID } from 'node:crypto';
 
 import type { ProductCode } from '../../config/products.js';
 import type { IModerationVerdict } from '../../shared/aliyun-green.js';
-import { ContentModerationError } from '../../shared/aliyun-green.js';
-import { contentModerationUnavailable, contentRejected, errorName } from '../../shared/errors.js';
 import type { ILogtoManagementClient } from '../../shared/logto-management.js';
+import { moderateProfileContent } from './moderation.js';
 import type { NameChangedDTO } from './schemas.js';
 
 /** 昵称最长多少个字符，和 Logto 用户表 name 字段、App 的 AccountProfile.nameMaxLength 一致 */
@@ -51,32 +51,13 @@ export async function changeName(
 ): Promise<NameChangedDTO> {
   const normalized = normalizeName(name);
   if (normalized !== null && deps.moderate !== null) {
-    let verdict: IModerationVerdict;
-    try {
-      verdict = await deps.moderate(normalized, (deps.uuid?.() ?? randomUUID()).toLowerCase());
-    } catch (error) {
-      const detail =
-        error instanceof ContentModerationError
-          ? { operation: error.action, detail: error.detail }
-          : { error: errorName(error) };
-      console.error(JSON.stringify({ event: 'name_change_failed', step: 'moderation', userId, product, ...detail }));
-      throw contentModerationUnavailable();
-    }
-    await deps.recordModeration(verdict);
-    console.log(
-      JSON.stringify({
-        event: 'name_moderated',
-        userId,
-        product,
-        isAllowed: verdict.isAllowed,
-        riskLevel: verdict.riskLevel,
-        labels: verdict.labels,
-        requestId: verdict.requestId,
-      }),
+    const moderate = deps.moderate;
+    await moderateProfileContent(
+      'name',
+      { userId, product },
+      () => moderate(normalized, (deps.uuid?.() ?? randomUUID()).toLowerCase()),
+      deps.recordModeration,
     );
-    if (!verdict.isAllowed) {
-      throw contentRejected('name');
-    }
   }
   await deps.logto.updateUserProfile(userId, { name: normalized });
   return { name: normalized };

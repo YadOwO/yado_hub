@@ -3,8 +3,11 @@
  *
  * 响应结构遵循平台跨服务约定：{ code, message, details? }
  */
+import type { z } from '@hono/zod-openapi';
 import type { Context } from 'hono';
 import { HTTPException } from 'hono/http-exception';
+
+import type { ErrorSchema } from './openapi.js';
 
 /** 业务错误码 */
 export const ErrorCode = {
@@ -211,12 +214,8 @@ export function errorName(error: unknown): string {
   return error instanceof Error ? error.name : 'UnknownError';
 }
 
-/** 全局错误处理输出的标准 JSON 结构 */
-interface IErrorBody {
-  code: string;
-  message: string;
-  details?: unknown;
-}
+/** 全局错误处理输出的标准 JSON 结构，直接从对外契约 ErrorSchema 推导，契约改了这里跟着变 */
+type ErrorBody = z.infer<typeof ErrorSchema>;
 
 /**
  * 全局错误处理。
@@ -226,7 +225,7 @@ interface IErrorBody {
  */
 export function handleError(err: Error, c: Context): Response {
   if (err instanceof AppError) {
-    const body: IErrorBody = { code: err.code, message: err.message };
+    const body: ErrorBody = { code: err.code, message: err.message };
     if (err.details !== undefined) {
       body.details = err.details;
     }
@@ -234,11 +233,11 @@ export function handleError(err: Error, c: Context): Response {
   }
 
   if (err instanceof HTTPException) {
-    const body: IErrorBody = { code: ErrorCode.BadRequest, message: err.message };
+    const body: ErrorBody = { code: ErrorCode.BadRequest, message: err.message };
     return c.json(body, err.status);
   }
 
   console.error('未处理的异常：', err);
-  const body: IErrorBody = { code: ErrorCode.Internal, message: '服务内部错误' };
+  const body: ErrorBody = { code: ErrorCode.Internal, message: '服务内部错误' };
   return c.json(body, 500);
 }

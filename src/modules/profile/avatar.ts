@@ -21,8 +21,6 @@ import {
   accountDeleted,
   accountDeletionFailed,
   badRequest,
-  contentModerationUnavailable,
-  contentRejected,
   errorName,
   payloadTooLarge,
   profileUpdateFailed,
@@ -38,6 +36,7 @@ import {
   type IStorageRequestOptions,
 } from '../../shared/object-storage.js';
 import { createOssStore } from '../../shared/oss.js';
+import { moderateProfileContent } from './moderation.js';
 import type { AvatarChangedDTO } from './schemas.js';
 
 /** 头像只接受 JPEG，App 上传前统一转成 JPEG */
@@ -221,25 +220,8 @@ export async function changeAvatar(
     if (deps.moderate !== null) {
       const now = deps.storageRequest?.now?.() ?? new Date();
       const imageUrl = store.presignGetUrl(key, now, AVATAR_MODERATION_URL_TTL_SECONDS);
-      let verdict: IModerationVerdict;
-      try {
-        verdict = await deps.moderate(imageUrl, id);
-      } catch (error) {
-        logAvatar('error', { event: 'avatar_change_failed', step: 'moderation', ...context, ...describeFailure(error) });
-        throw contentModerationUnavailable();
-      }
-      await deps.recordModeration(verdict);
-      logAvatar('log', {
-        event: 'avatar_moderated',
-        ...context,
-        isAllowed: verdict.isAllowed,
-        riskLevel: verdict.riskLevel,
-        labels: verdict.labels,
-        requestId: verdict.requestId,
-      });
-      if (!verdict.isAllowed) {
-        throw contentRejected('avatar');
-      }
+      const moderate = deps.moderate;
+      await moderateProfileContent('avatar', context, () => moderate(imageUrl, id), deps.recordModeration);
     }
     await deps.logto.updateUserProfile(userId, { avatar: avatarUrl });
   } catch (error) {
