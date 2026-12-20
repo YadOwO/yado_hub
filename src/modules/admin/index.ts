@@ -13,6 +13,7 @@ import agentAdminRoutes from '../agents/admin-routes.js';
 import { countAgentInbox, countOpenIdeas } from '../agents/service.js';
 import feedbackAdminRoutes from '../feedback/admin-routes.js';
 import { countPendingTickets } from '../feedback/service.js';
+import adminUsersRoutes from './users-routes.js';
 
 /** 管理端子应用，由主应用挂载到 /v1/admin */
 const app = createApp();
@@ -68,5 +69,8 @@ app.route('/feedback', feedbackAdminRoutes);
 
 /** agent 管理：/v1/admin/agents/... */
 app.route('/agents', agentAdminRoutes);
+
+/** 用户资料查询：POST /v1/admin/users/lookup */
+app.route('/users', adminUsersRoutes);
 
 export default app;

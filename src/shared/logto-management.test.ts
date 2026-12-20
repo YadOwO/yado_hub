@@ -569,3 +569,77 @@ describe('updateUserProfile', () => {
     }
   });
 });
+
+/** 判断是 502 ADMIN_USERS_UNAVAILABLE */
+function isAdminUsersUnavailable(error: unknown): boolean {
+  return error instanceof AppError && error.status === 502 && error.code === ErrorCode.AdminUsersUnavailable;
+}
+
+describe('getUserSummary', () => {
+  beforeEach(() => {
+    mock.method(console, 'error', () => undefined);
+  });
+  afterEach(() => {
+    mock.restoreAll();
+  });
+
+  it('200 解析用户名、昵称、主邮箱与时间戳（支持毫秒数和 ISO 字符串）', async () => {
+    const lastSignInMs = Date.parse('2026-12-20T08:00:00.000Z');
+    const logto = new ScriptedLogto([
+      {
+        status: 200,
+        body: {
+          id: 'user/1',
+          username: '  alice ',
+          name: '爱丽丝',
+          primaryEmail: 'alice@example.com',
+          lastSignInAt: lastSignInMs,
+          createdAt: '2026-11-01T00:00:00Z',
+        },
+      },
+    ]);
+    const summary = await createLogtoManagementClient(CONFIG, { fetch: logto.fetch }).getUserSummary('user/1');
+
+    assert.deepEqual(summary, {
+      id: 'user/1',
+      username: 'alice',
+      name: '爱丽丝',
+      primaryEmail: 'alice@example.com',
+      lastSignInAt: '2026-12-20T08:00:00.000Z',
+      createdAt: '2026-11-01T00:00:00.000Z',
+    });
+    const [request] = logto.apiRequests;
+    assert.equal(request?.url, 'https://accounts.example.invalid/api/users/user%2F1');
+    assert.equal(request?.init?.method, 'GET');
+  });
+
+  it('404（已注销或不存在）返回 null，不抛异常', async () => {
+    const logto = new ScriptedLogto([{ status: 404, body: { code: 'entity.not_found' } }]);
+    const summary = await createLogtoManagementClient(CONFIG, { fetch: logto.fetch }).getUserSummary('missing');
+    assert.equal(summary, null);
+  });
+
+  it('非 200/404 或响应结构异常抛 502 ADMIN_USERS_UNAVAILABLE，且日志不泄露邮箱与密钥', async () => {
+    const errorLog = mock.method(console, 'error', () => undefined);
+    const email = 'secret-user@example.com';
+    const cases: IScriptedResponse[] = [
+      { status: 500, body: { message: email } },
+      { status: 401 },
+      { status: 200, body: { primaryEmail: email } },
+      { status: 200, body: { id: 'u1', primaryEmail: 123 } },
+      { status: 200, rawBody: 'not json' },
+    ];
+    for (const response of cases) {
+      const logto = new ScriptedLogto([response]);
+      await assert.rejects(
+        createLogtoManagementClient(CONFIG, { fetch: logto.fetch }).getUserSummary('u1'),
+        isAdminUsersUnavailable,
+        JSON.stringify(response),
+      );
+    }
+    const logged = errorLog.mock.calls.map((call) => JSON.stringify(call.arguments)).join('\n');
+    assert.ok(!logged.includes(email), '日志不应出现邮箱');
+    assert.ok(!logged.includes('token-1'), '日志不应出现 token');
+    assert.ok(!logged.includes(CONFIG.appSecret), '日志不应出现密钥');
+  });
+});

@@ -48,6 +48,8 @@ export const ErrorCode = {
   ContentModerationUnavailable: 'CONTENT_MODERATION_UNAVAILABLE',
   /** 保存头像或昵称时存文件或写 Logto 失败，可稍后重试 */
   ProfileUpdateFailed: 'PROFILE_UPDATE_FAILED',
+  /** 管理端查询 Logto 用户资料失败（网络错误、超时、返回出错），可稍后重试 */
+  AdminUsersUnavailable: 'ADMIN_USERS_UNAVAILABLE',
   Internal: 'INTERNAL_ERROR',
 } as const;
 
@@ -205,6 +207,10 @@ export const contentModerationUnavailable = (): AppError =>
 /** 保存头像或昵称时存文件或写 Logto 失败返回 502，App 提示稍后重试 */
 export const profileUpdateFailed = (): AppError =>
   new AppError(502, ErrorCode.ProfileUpdateFailed, '保存没有成功，请稍后重试');
+
+/** 管理端调用 Logto 查询用户资料失败时返回 502，不暴露上游细节 */
+export const adminUsersUnavailable = (): AppError =>
+  new AppError(502, ErrorCode.AdminUsersUnavailable, '暂时无法查询用户资料，请稍后重试');
 
 /** 从捕获的异常中取出可安全写入日志的错误名，不带 message（message 里可能有地址等内部细节） */
 export function errorName(error: unknown): string {
