@@ -10,6 +10,7 @@
  */
 import {
   accountDeletionFailed,
+  adminUsersUnavailable,
   errorName,
   identityVerificationUnavailable,
   profileUpdateFailed,
@@ -66,6 +67,22 @@ export interface ILogtoProfilePatch {
   avatar?: string | null;
 }
 
+/** 管理端展示用的 Logto 用户摘要资料；仅返回管理端需要的非密钥字段 */
+export interface ILogtoUserSummary {
+  /** Logto 用户 ID（sub） */
+  id: string;
+  /** 用户名；未设置时为 null */
+  username: string | null;
+  /** 昵称；未设置时为 null */
+  name: string | null;
+  /** 主邮箱；未设置时为 null */
+  primaryEmail: string | null;
+  /** 最近登录时刻（ISO 8601）；未登录过或未记录时为 null */
+  lastSignInAt: string | null;
+  /** 账号创建时刻（ISO 8601）；未记录时为 null */
+  createdAt: string | null;
+}
+
 /** 校验邮箱验证码的结果：通过、验证码不对（可再输）、验证码已失效（需重发） */
 export type EmailCodeVerificationResult = 'ok' | 'mismatch' | 'invalid';
 
@@ -105,6 +122,12 @@ export interface ILogtoManagementClient {
    * 抛 502 PROFILE_UPDATE_FAILED。
    */
   updateUserProfile(userId: string, patch: ILogtoProfilePatch): Promise<void>;
+
+  /**
+   * 管理端查询单个 Logto 用户资料（GET /users/{id}）：200 返回摘要，404 返回 null（用户已注销或不存在）；
+   * 其他状态码、响应结构不符、网络错误或超时抛 502 ADMIN_USERS_UNAVAILABLE。
+   */
+  getUserSummary(userId: string): Promise<ILogtoUserSummary | null>;
 }
 
 /** 决定上游调用失败时对外抛哪个错误：注销删用户抛 ACCOUNT_DELETION_FAILED，验证身份抛 IDENTITY_VERIFICATION_UNAVAILABLE */
@@ -118,6 +141,9 @@ const verificationFailure: FailureFactory = () => identityVerificationUnavailabl
 
 /** 改资料时调用 Logto 失败抛的错误：502 PROFILE_UPDATE_FAILED */
 const profileFailure: FailureFactory = () => profileUpdateFailed();
+
+/** 管理端查用户资料时调用 Logto 失败抛的错误：502 ADMIN_USERS_UNAVAILABLE */
+const adminUsersFailure: FailureFactory = () => adminUsersUnavailable();
 
 /** 从 unknown 响应体中收窄出 access_token 与 expires_in */
 function parseTokenResponse(body: unknown): { accessToken: string; expiresIn: number } | null {
@@ -155,6 +181,73 @@ function parsePrimaryEmail(body: unknown): PrimaryEmailParseResult {
     return { ok: false };
   }
   return { ok: true, email: primaryEmail.trim().length === 0 ? null : primaryEmail };
+}
+
+/** 解析可选字符串字段：非空字符串去首尾空白返回，null / undefined / 空串返回 null，类型不对时返回 invalid */
+function parseOptionalString(record: Record<string, unknown>, key: string): { ok: true; value: string | null } | { ok: false } {
+  const value = record[key];
+  if (value === undefined || value === null) {
+    return { ok: true, value: null };
+  }
+  if (typeof value !== 'string') {
+    return { ok: false };
+  }
+  const trimmed = value.trim();
+  return { ok: true, value: trimmed.length === 0 ? null : trimmed };
+}
+
+/** 解析 Logto 时间戳字段（毫秒数或 ISO 字符串）为 ISO 8601 字符串 */
+function parseOptionalTimestamp(record: Record<string, unknown>, key: string): { ok: true; value: string | null } | { ok: false } {
+  const value = record[key];
+  if (value === undefined || value === null) {
+    return { ok: true, value: null };
+  }
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value)) {
+      return { ok: false };
+    }
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? { ok: false } : { ok: true, value: date.toISOString() };
+  }
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    if (trimmed.length === 0) {
+      return { ok: true, value: null };
+    }
+    const timestamp = Date.parse(trimmed);
+    return Number.isNaN(timestamp) ? { ok: false } : { ok: true, value: new Date(timestamp).toISOString() };
+  }
+  return { ok: false };
+}
+
+/** 从 GET /users/{id} 响应体解析管理端需要的用户摘要；响应结构不符时返回 null */
+function parseUserSummary(body: unknown): ILogtoUserSummary | null {
+  if (typeof body !== 'object' || body === null || Array.isArray(body)) {
+    return null;
+  }
+  const record: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(body)) {
+    record[key] = value;
+  }
+  if (typeof record.id !== 'string' || record.id.trim().length === 0) {
+    return null;
+  }
+  const username = parseOptionalString(record, 'username');
+  const name = parseOptionalString(record, 'name');
+  const primaryEmail = parseOptionalString(record, 'primaryEmail');
+  const lastSignInAt = parseOptionalTimestamp(record, 'lastSignInAt');
+  const createdAt = parseOptionalTimestamp(record, 'createdAt');
+  if (!username.ok || !name.ok || !primaryEmail.ok || !lastSignInAt.ok || !createdAt.ok) {
+    return null;
+  }
+  return {
+    id: record.id,
+    username: username.value,
+    name: name.value,
+    primaryEmail: primaryEmail.value,
+    lastSignInAt: lastSignInAt.value,
+    createdAt: createdAt.value,
+  };
 }
 
 /** 从 Logto 的错误响应体里取出 code 字段；不是预期的结构时返回 null */
@@ -362,6 +455,26 @@ export function createLogtoManagementClient(
         return;
       }
       throw upstreamFailure('update_user', `HTTP ${response.status}`, profileFailure);
+    },
+
+    async getUserSummary(userId: string): Promise<ILogtoUserSummary | null> {
+      const response = await callApi('admin_get_user', adminUsersFailure, `/users/${encodeURIComponent(userId)}`, {
+        method: 'GET',
+      });
+      if (response.status === 404) {
+        await response.arrayBuffer().catch(() => undefined);
+        return null;
+      }
+      if (response.status !== 200) {
+        await response.arrayBuffer().catch(() => undefined);
+        throw upstreamFailure('admin_get_user', `HTTP ${response.status}`, adminUsersFailure);
+      }
+      const body = await readJsonBody(response, 'admin_get_user_body', adminUsersFailure);
+      const summary = parseUserSummary(body);
+      if (summary === null) {
+        throw upstreamFailure('admin_get_user_body', '响应结构不符', adminUsersFailure);
+      }
+      return summary;
     },
   };
 }
