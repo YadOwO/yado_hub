@@ -125,6 +125,56 @@ describe('agent 同步与指令的 schema', () => {
     assert.equal(current?.branch, 'feat/inbox-repos');
   });
 
+  it('待办的 statusNote、statusCheckedAt：旧版 agentd 不传时按 null 处理，新版传了照收', () => {
+    const item = {
+      id: 'run-20261219-080000-abcd',
+      kind: 'run',
+      instanceId: 'release-yado-code',
+      runId: '20261219-080000-abcd',
+      title: '运行需要你处理',
+      detail: 'yado_hub 部署后健康检查没过',
+      severity: null,
+      location: null,
+      runStatus: 'needs_attention',
+      createdAt: '2026-12-19T08:30:00.000Z',
+    };
+    const legacy = AgentSyncRequestSchema.parse({ ...LEGACY_SYNC, inbox: [item] }).inbox[0];
+    assert.equal(legacy?.statusNote, null);
+    assert.equal(legacy?.statusCheckedAt, null);
+    const current = AgentSyncRequestSchema.parse({
+      ...LEGACY_SYNC,
+      inbox: [{ ...item, statusNote: '服务器上还是旧镜像，问题还在', statusCheckedAt: '2026-12-20T16:00:00.000Z' }],
+    }).inbox[0];
+    assert.equal(current?.statusNote, '服务器上还是旧镜像，问题还在');
+    assert.equal(current?.statusCheckedAt, '2026-12-20T16:00:00.000Z');
+  });
+
+  it('自动点掉的运行：旧版 agentd 不传时按空数组处理；新版传了照收，来源不能是 user', () => {
+    assert.deepEqual(AgentSyncRequestSchema.parse(LEGACY_SYNC).autoResolved, []);
+    const item = {
+      id: 'run-20261218-080000-abcd',
+      instanceId: 'pull-yado-code',
+      runId: '20261218-080000-abcd',
+      title: '运行需要你处理',
+      detail: 'yado_hub 快进被挡',
+      runStatus: 'needs_attention',
+      resolvedBy: 'supersede',
+      resolvedNote: '被运行 20261219-080000-efgh 盖过：yado_hub 之后拉代码没问题了',
+      resolvedAt: '2026-12-19T08:05:00.000Z',
+      createdAt: '2026-12-18T08:05:00.000Z',
+    };
+    const parsed = AgentSyncRequestSchema.parse({ ...LEGACY_SYNC, autoResolved: [item] });
+    assert.deepEqual(parsed.autoResolved, [item]);
+    const byUser = AgentSyncRequestSchema.safeParse({ ...LEGACY_SYNC, autoResolved: [{ ...item, resolvedBy: 'user' }] });
+    assert.equal(byUser.success, false);
+  });
+
+  it('撤回自动点掉的运行：页面能发 reopen，多出字段整条拒绝', () => {
+    const resolve = (payload: unknown): boolean => AgentCommandInputSchema.safeParse({ type: 'inbox.resolve', payload }).success;
+    assert.equal(resolve({ itemId: 'run-x', action: 'reopen' }), true);
+    assert.equal(resolve({ itemId: 'run-x', action: 'reopen', by: 'conversation' }), false);
+  });
+
   it('运行的 topic、activity 和步骤的 label：旧版 agentd 不传时按 null 处理，新版传了照收', () => {
     const step = {
       key: 'r1.triage',

@@ -213,9 +213,37 @@ export const AgentInboxItemSchema = z
     branch: z.string().nullable().default(null).openapi({
       description: '做完的新功能推上去的 feat 分支；别的待办为 null',
     }),
+    // 下面两个旧版 agentd 不传，按 null 处理
+    statusNote: z.string().max(500).nullable().default(null).openapi({
+      description: '现在的情况：待办清理核对后写下的结论，覆盖上一次的；只有需要你处理的运行会填，别的待办为 null',
+    }),
+    statusCheckedAt: z.string().nullable().default(null).openapi({
+      description: '上一次核对「现在的情况」的时间（ISO 8601）；没核对过或别的待办为 null',
+    }),
     createdAt: z.string(),
   })
   .openapi('AgentInboxItem');
+
+/**
+ * 一条被自动点掉的运行（最近 14 天）：来源不是你在页面或 agentctl 里自己点的。
+ * 只带标题、运行原因和一句理由，不带代码、diff 与本机路径；可以用 inbox.resolve 的 reopen 撤回。
+ */
+export const AgentAutoResolvedItemSchema = z
+  .object({
+    id: z.string().openapi({ description: 'run-<运行 ID>，撤回时作为 inbox.resolve 的 itemId' }),
+    instanceId: z.string(),
+    runId: z.string(),
+    title: z.string(),
+    detail: z.string().nullable().openapi({ description: '原待办的内容' }),
+    runStatus: z.string(),
+    resolvedBy: z.enum(['supersede', 'sweep', 'conversation']).openapi({
+      description: '谁点掉的：supersede 被后续运行盖过、sweep 定时核对（待办清理）、conversation 对话里点的',
+    }),
+    resolvedNote: z.string().max(500).nullable().openapi({ description: '点掉的理由' }),
+    resolvedAt: z.string().openapi({ description: '点掉的时间（ISO 8601）' }),
+    createdAt: z.string(),
+  })
+  .openapi('AgentAutoResolvedItem');
 
 /** 全局设置 */
 export const AgentSettingsSchema = z
@@ -378,6 +406,8 @@ export const AgentMachineStateSchema = z.object({
   flows: z.array(AgentFlowSchema),
   instances: z.array(AgentInstanceSchema).max(200),
   inbox: z.array(AgentInboxItemSchema).max(500),
+  // 旧版 agentd 不传，按没有自动点掉的处理
+  autoResolved: z.array(AgentAutoResolvedItemSchema).max(500).default([]),
   // 旧版 agentd 不传，按没有经验处理
   lessons: z.array(AgentLessonSchema).max(MAX_LESSONS_PER_SYNC).default([]),
   lessonLimits: AgentLessonLimitsSchema.nullable().default(null),
@@ -608,7 +638,8 @@ export const AgentCommandInputSchema = z
           // verify：做完的新功能派 agent 过一遍，Mac 上另开一次运行，验完结果回到这条待办；备注可选
           // approve / reject：同意或拒绝等你点头的运行（发布）；页面只能点头，不能改计划和命令
           // retry：失败或被中断的一次实现接着跑，同一次运行在 Mac 上重新排队，做完的步骤跳过；能不能接着跑由 Mac 校验
-          action: z.enum(['wontfix', 'done', 'delegate', 'revise', 'verify', 'approve', 'reject', 'retry']),
+          // reopen：撤回被自动点掉的运行（来源 supersede / sweep / conversation），清空已处理、回到待办；不带备注，能不能撤回由 Mac 校验
+          action: z.enum(['wontfix', 'done', 'delegate', 'revise', 'verify', 'approve', 'reject', 'retry', 'reopen']),
           // 交给主审、同意或拒绝时补充的信息；交给主审时会写进给主审看的材料
           note: z.string().max(1000).optional(),
         })
@@ -692,6 +723,11 @@ export const AgentInstanceItemSchema = AgentInstanceSchema.extend({ machineId: z
 /** 带机器 ID 的待办 */
 export const AgentInboxEntrySchema = AgentInboxItemSchema.extend({ machineId: z.string() }).openapi('AgentInboxEntry');
 
+/** 带机器 ID 的自动点掉的运行 */
+export const AgentAutoResolvedEntrySchema = AgentAutoResolvedItemSchema.extend({ machineId: z.string() }).openapi(
+  'AgentAutoResolvedEntry',
+);
+
 /** 某一天的汇总 */
 export const AgentDaySummarySchema = z
   .object({
@@ -715,6 +751,9 @@ export const AgentOverviewSchema = z
     machines: z.array(AgentMachineSchema),
     instances: z.array(AgentInstanceItemSchema),
     inbox: z.array(AgentInboxEntrySchema),
+    autoResolved: z.array(AgentAutoResolvedEntrySchema).openapi({
+      description: '最近 14 天被自动点掉的运行（来源不是你在页面上点的），最新的在前',
+    }),
     today: AgentDaySummarySchema,
   })
   .openapi('AgentOverview');

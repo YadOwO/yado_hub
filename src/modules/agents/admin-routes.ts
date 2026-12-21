@@ -98,6 +98,12 @@ function withMachineId<T extends object>(machineId: string, items: readonly T[] 
   return (items ?? []).map((item) => ({ ...item, machineId }));
 }
 
+/** 快照里的时刻转成毫秒用于排序；agentd 传来的不是合法时间时排到最后，不让整个排序乱掉 */
+function timestampOf(value: string): number {
+  const time = Date.parse(value);
+  return Number.isNaN(time) ? 0 : time;
+}
+
 /** 总览的 OpenAPI 契约 */
 const overviewRoute = createRoute({
   method: 'get',
@@ -247,6 +253,9 @@ app.openapi(overviewRoute, async (c) => {
       })),
       instances: parsed.flatMap(({ row, state }) => withMachineId(row.id, state?.instances)),
       inbox: parsed.flatMap(({ row, state }) => withMachineId(row.id, state?.inbox)),
+      autoResolved: parsed
+        .flatMap(({ row, state }) => withMachineId(row.id, state?.autoResolved))
+        .sort((left, right) => timestampOf(right.resolvedAt) - timestampOf(left.resolvedAt)),
       today,
     },
     200,

@@ -126,6 +126,7 @@ export async function applySync(
     flows: input.flows,
     instances: input.instances,
     inbox: input.inbox,
+    autoResolved: input.autoResolved,
     lessons: input.lessons,
     lessonLimits: input.lessonLimits,
     ideas: input.ideas,
