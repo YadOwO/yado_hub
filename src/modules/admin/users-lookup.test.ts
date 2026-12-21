@@ -63,4 +63,18 @@ describe('lookupLogtoUsers', () => {
     assert.equal(result.u1?.primaryEmail, 'u1@example.com');
     assert.equal('deleted-user' in result, false);
   });
+
+  it('任一查询失败后不再继续查询剩余用户，并抛出原错误', async () => {
+    const called: string[] = [];
+    const failure = new Error('upstream failed');
+    const fakeClient = {
+      async getUserSummary(userId: string): Promise<ILogtoUserSummary | null> {
+        called.push(userId);
+        throw failure;
+      },
+    };
+
+    await assert.rejects(lookupLogtoUsers(fakeClient, ['u1', 'u2', 'u3'], 1), (error: unknown) => error === failure);
+    assert.deepEqual(called, ['u1']);
+  });
 });

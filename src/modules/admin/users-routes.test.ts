@@ -39,8 +39,11 @@ describe('POST /v1/admin/users/lookup', () => {
     });
     assert.equal(res.status, 401);
 
-    const doc = (await (await mainApp.request('/openapi.json')).json()) as { paths: Record<string, unknown> };
-    assert.ok('/v1/admin/users/lookup' in doc.paths);
+    const doc: unknown = await (await mainApp.request('/openapi.json')).json();
+    assert.ok(typeof doc === 'object' && doc !== null && 'paths' in doc);
+    const paths: unknown = doc.paths;
+    assert.ok(typeof paths === 'object' && paths !== null);
+    assert.ok('/v1/admin/users/lookup' in paths);
   });
 
   it('非管理员返回 403，不调用 Logto', async () => {
@@ -108,9 +111,18 @@ describe('POST /v1/admin/users/lookup', () => {
       body: JSON.stringify({ userIds: ['u1', 'u2'] }),
     });
     assert.equal(res.status, 200);
-    const body = (await res.json()) as { users: Record<string, ILogtoUserSummary> };
-    assert.deepEqual(Object.keys(body.users), ['u1']);
-    assert.equal(body.users.u1?.username, 'yado_fan');
-    assert.equal(body.users.u1?.primaryEmail, 'fan@example.com');
+    const body: unknown = await res.json();
+    assert.deepEqual(body, {
+      users: {
+        u1: {
+          id: 'u1',
+          username: 'yado_fan',
+          name: '芽豆用户',
+          primaryEmail: 'fan@example.com',
+          lastSignInAt: '2026-12-20T05:00:00.000Z',
+          createdAt: '2026-10-01T00:00:00.000Z',
+        },
+      },
+    });
   });
 });

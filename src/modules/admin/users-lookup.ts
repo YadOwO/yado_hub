@@ -6,7 +6,7 @@
  */
 import { z } from '@hono/zod-openapi';
 
-import type { ILogtoManagementClient, ILogtoUserSummary } from '../../shared/logto-management.js';
+import type { ILogtoManagementClient } from '../../shared/logto-management.js';
 
 /** 单次批量查询最多允许的 userId 数量 */
 export const MAX_ADMIN_USER_LOOKUP_IDS = 100;
@@ -64,26 +64,42 @@ export async function lookupLogtoUsers(
   client: Pick<ILogtoManagementClient, 'getUserSummary'>,
   userIds: readonly string[],
   concurrency: number = ADMIN_USER_LOOKUP_CONCURRENCY,
-): Promise<Record<string, ILogtoUserSummary>> {
+): Promise<Record<string, AdminUserProfile>> {
   const uniqueIds = [...new Set(userIds)];
-  const result: Record<string, ILogtoUserSummary> = {};
+  const result: Record<string, AdminUserProfile> = {};
   if (uniqueIds.length === 0) {
     return result;
   }
 
   let cursor = 0;
+  /** 任一查询失败后其余 worker 不再领取新的 userId，避免整批已失败后继续打 Logto */
+  let hasFailed = false;
   const workerCount = Math.min(Math.max(1, concurrency), uniqueIds.length);
   const workers = Array.from({ length: workerCount }, async () => {
-    while (cursor < uniqueIds.length) {
+    while (!hasFailed && cursor < uniqueIds.length) {
       const index = cursor;
       cursor += 1;
       const userId = uniqueIds[index];
       if (userId === undefined) {
         continue;
       }
-      const summary = await client.getUserSummary(userId);
+      let summary: Awaited<ReturnType<typeof client.getUserSummary>>;
+      try {
+        summary = await client.getUserSummary(userId);
+      } catch (error) {
+        hasFailed = true;
+        throw error;
+      }
       if (summary !== null) {
-        result[userId] = summary;
+        // 按契约逐字段构造，契约字段增删时这里会编译报错，也不会把多余字段带进响应
+        result[userId] = {
+          id: summary.id,
+          username: summary.username,
+          name: summary.name,
+          primaryEmail: summary.primaryEmail,
+          lastSignInAt: summary.lastSignInAt,
+          createdAt: summary.createdAt,
+        };
       }
     }
   });
