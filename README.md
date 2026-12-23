@@ -51,6 +51,15 @@ src/
     │   ├── refresh.ts          定时刷新：每 6 小时检查，超过 12 小时就重新取（不依赖数据库，可单独测试）
     │   ├── service.ts          汇率快照（exchange_rate_snapshots）读写、内存缓存，把定时刷新接上配置与数据库
     │   └── routes.ts           GET /v1/exchange-rates/latest
+    ├── announcements/          公告 /v1/announcements
+    │   ├── select.ts           按版本、语言、类型先后挑公告（不依赖数据库，可单独测试）
+    │   ├── gift.ts             礼物：谁能领、让 yado_ai 入账（不依赖数据库，可单独测试）
+    │   ├── media.ts            公告的视频和静态图，存进头像同一个桶（不依赖数据库，可单独测试）
+    │   ├── recipients.ts       批量发送前核对名单（不依赖数据库，可单独测试）
+    │   ├── service.ts          发布、停用、记谁看了点了什么、领礼物、统计
+    │   ├── schemas.ts          请求与响应契约
+    │   ├── routes.ts           用户端路由
+    │   └── admin-routes.ts     管理端：/v1/admin/announcements/...
     ├── profile/                个人资料 /v1/profile：换头像、改昵称，广州先过内容审核
     │   ├── avatar.ts           换头像（存对象存储 → 审核 → 写 Logto → 删旧头像）、注销时删头像（不依赖数据库与环境变量，可单独测试）
     │   ├── name.ts             改昵称（审核 → 写 Logto，不依赖数据库与环境变量，可单独测试）
@@ -96,6 +105,8 @@ pnpm run dev
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
+| GET | `/v1/announcements/{product}?version=&language=` | 公告：只有发给所有人的，见下文「公告」 |
+| POST | `/v1/announcements/{product}/{id}/guest-events` | 没登录的人看到、点了公告，只加总数 |
 | GET | `/v1/exchange-rates/latest` | 最新汇率表（USD 为基准，汇率是十进制字符串），带 `Cache-Control: public, max-age=3600`，见下文「汇率」 |
 
 用户端（必须登录，`{product}` 为 `yadoa` / `yadoi`）：
@@ -114,6 +125,9 @@ pnpm run dev
 | PUT | `/v1/links/yadoi/yadoa` | 授权芽豆有物给芽豆账本提供物品购入价汇总；可重复调用 |
 | DELETE | `/v1/links/yadoi/yadoa` | 取消授权；可重复调用，来源没开也能取消 |
 | GET | `/v1/links/yadoi/yadoa/item-value-summary` | 取汇总：在用、退役物品的购入价合计与件数，加 `fetchedAt` |
+| GET | `/v1/announcements/{product}/mine?version=&language=` | 公告：发给所有人的加上点名发给我的 |
+| POST | `/v1/announcements/{product}/{id}/events` | 看到了公告、点了什么，按人记 |
+| POST | `/v1/announcements/{product}/{id}/claim` | 领公告里的礼物，不会重复入账 |
 | PUT | `/v1/profile/{product}/avatar` | 换头像：请求体是 JPEG 原始字节（`Content-Type: image/jpeg`，≤1 MiB），返回 `avatarUrl`，已写进 Logto，见下文「头像与昵称」 |
 | PUT | `/v1/profile/{product}/name` | 改昵称：`{"name": "…" \| null}`，返回写进 Logto 的 `name` |
 
@@ -166,6 +180,19 @@ agentd 用（机器凭证，不是 Logto 登录）：
 | 503 | `EXCHANGE_RATES_UNAVAILABLE` | hub 一张汇率表都还没取到（刚部署、Frankfurter 和备用来源都取不到），App 用本机缓存的汇率 |
 | 503 | `SERVICE_NOT_CONFIGURED` | 所需的配置缺失：注销缺 Logto M2M 凭证、下游服务列表，或用重新登录验证但 `LOGTO_APP_IDS` 为空；换头像缺头像存储；换头像、改昵称缺 Logto M2M 凭证。什么都没动 |
 
+## 公告
+
+管理端发布，App 打开时弹出来。类型有新功能、通知、祝福、礼物；祝福、通知和礼物可以带点数和会员。
+
+- **谁能看到**：发给所有人，或点名发给最多 1000 人。没登录的人只看得到发给所有人的。同时有几条时按「通知、礼物、祝福、新功能」排，
+  App 取第一条没看过的。
+- **发布后不能改、不能删，只能停用**。同一最低版本只能有一条生效中的新功能。
+- **统计**：登录用户按人记第一次看到的时刻和最后点了什么（`announcement_receipts`），没登录的只记总数。注销时按用户删。
+- **礼物**：hub 判断能不能领，再调 yado_ai 的 `POST /internal/v1/users/{userId}/gifts` 入账（复用 `ACCOUNT_DELETION_SERVICES` 里 `yado-ai` 的地址
+  和凭证），同一用户同一公告只入账一次。默认只给发布之前注册的账号，防止反复注册新账号来领。
+  送的会员和买的一样带每月点数；领的人正有订阅时天数先存着，订阅结束后接上，次数不限（规则在 yado_ai 的 `docs/ai-billing-design.md`「公告送的会员」）。
+- **视频和静态图**：存进头像同一个桶的 `{环境}/announcements/{产品}/`，公开读；没配头像存储时返回 503，只能发不带视频的公告。
+
 ## 注销账号
 
 所有芽豆 App 共用一个 Logto 账号，各 App 注销只调 hub 的 `/v1/account` 下的接口。完整流程分三步：
@@ -195,12 +222,13 @@ agentd 用（机器凭证，不是 Logto 登录）：
    `/v1/account` 下的注销相关接口用 `requireAuthIncludingDeleted`，所以中途失败后可以用同一个 token 重新验证并重试。
 2. 删除 hub 自己的意见反馈（反馈单只留不含用户与正文的匿名统计）。
 3. 物理删除这个用户在 `yado_hub.data_links` 里的全部数据联动授权记录。
-4. 删除这个用户在 `yado_hub.content_moderation_records` 里的内容审核记录。
-5. 删除这个用户在对象存储里各产品文件夹下的全部头像（没配头像存储时跳过）；失败返回 502，`details.step` 为 `avatars`。
-6. 按 `ACCOUNT_DELETION_SERVICES` 的顺序调各下游服务的内部接口 `DELETE {地址}/internal/v1/users/{userId}`，
+4. 删除这个用户的公告记录：`yado_hub.announcement_receipts`（看过哪些公告、点了什么）和 `yado_hub.announcement_recipients`（点名发给他的名单）。
+5. 删除这个用户在 `yado_hub.content_moderation_records` 里的内容审核记录。
+6. 删除这个用户在对象存储里各产品文件夹下的全部头像（没配头像存储时跳过）；失败返回 502，`details.step` 为 `avatars`。
+7. 按 `ACCOUNT_DELETION_SERVICES` 的顺序调各下游服务的内部接口 `DELETE {地址}/internal/v1/users/{userId}`，
    每个服务用 `ACCOUNT_DELETION_TOKENS` 里各自的机器凭证。下游各自删数据、写自己的注销名单，可重复调用。
-7. 全部成功后，用 Logto Management API 删除 Logto 用户（404 算成功）。Logto 用户最后删：删了 App 就拿不到新 token，没法再重试。
-8. 记下 `completed_at`。
+8. 全部成功后，用 Logto Management API 删除 Logto 用户（404 算成功）。Logto 用户最后删：删了 App 就拿不到新 token，没法再重试。
+9. 记下 `completed_at`。
 
 任何一步失败（非 2xx、超时、网络错误）立即停下，返回 502 `ACCOUNT_DELETION_FAILED`，前面的步骤不回滚，App 重试时从头再走一遍。
 `deleted_users` 里 `completed_at` 为空的行就是中途失败、用户还没重试成功的注销，可以据此排查：

@@ -53,6 +53,14 @@ export const ErrorCode = {
   ProfileUpdateFailed: 'PROFILE_UPDATE_FAILED',
   /** 管理端查询 Logto 用户资料失败（网络错误、超时、返回出错），可稍后重试 */
   AdminUsersUnavailable: 'ADMIN_USERS_UNAVAILABLE',
+  /** 公告已结束、已停用，或没有发给这个用户 */
+  AnnouncementUnavailable: 'ANNOUNCEMENT_UNAVAILABLE',
+  /** 同一产品、同一最低版本已经有一条生效中的新功能公告 */
+  AnnouncementFeatureExists: 'ANNOUNCEMENT_FEATURE_EXISTS',
+  /** 发礼物时调点数服务失败，可重试，不会重复入账 */
+  GiftClaimFailed: 'GIFT_CLAIM_FAILED',
+  /** 公告的视频、图片没存进对象存储，可重试 */
+  MediaUploadFailed: 'MEDIA_UPLOAD_FAILED',
   Internal: 'INTERNAL_ERROR',
 } as const;
 
@@ -93,6 +101,20 @@ export const unauthorized = (message = '未通过身份校验'): AppError =>
 
 /** 已登录但没有管理员权限时返回 403 */
 export const forbidden = (message = '没有权限'): AppError => new AppError(403, ErrorCode.Forbidden, message);
+
+/** 领礼物时公告已结束、已停用，或没有发给这个用户，返回 409；App 提示「已经结束了」 */
+export const announcementUnavailable = (): AppError =>
+  new AppError(409, ErrorCode.AnnouncementUnavailable, '这份礼物已经结束了');
+
+/** 发布新功能公告时同一最低版本已有一条生效中的，返回 409；details.id 是那一条 */
+export const announcementFeatureExists = (id: string): AppError =>
+  new AppError(409, ErrorCode.AnnouncementFeatureExists, '这个版本已经有一条生效中的新功能，要先停用它', { id });
+
+/** 发礼物时点数服务没成功，返回 502；重试不会重复入账 */
+export const giftClaimFailed = (): AppError => new AppError(502, ErrorCode.GiftClaimFailed, '没领到，请再试一次');
+
+/** 公告的视频、图片没存成，返回 502 */
+export const mediaUploadFailed = (): AppError => new AppError(502, ErrorCode.MediaUploadFailed, '文件没传上去，请再试一次');
 
 /** 访问的对话、反馈单不存在时返回 404 */
 export const notFound = (message: string): AppError => new AppError(404, ErrorCode.NotFound, message);

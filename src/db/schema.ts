@@ -16,6 +16,7 @@ import {
   check,
   date,
   index,
+  integer,
   jsonb,
   pgSchema,
   primaryKey,
@@ -448,6 +449,125 @@ export const agentCommands = yadoHubSchema.table(
     ),
   ],
 );
+
+/** 公告类型：feature 新功能，notice 通知，greeting 祝福，gift 礼物 */
+export const ANNOUNCEMENT_TYPES = ['feature', 'notice', 'greeting', 'gift'] as const;
+
+/** 公告类型 */
+export type AnnouncementType = (typeof ANNOUNCEMENT_TYPES)[number];
+
+/** 发给谁：all 所有人，users 只发给 announcement_recipients 里的用户 */
+export const ANNOUNCEMENT_AUDIENCES = ['all', 'users'] as const;
+
+/** 发给谁 */
+export type AnnouncementAudience = (typeof ANNOUNCEMENT_AUDIENCES)[number];
+
+/** 用户在公告弹层上最后点了什么：primary 主按钮（去看看、领取），dismiss 关掉（知道了、下滑） */
+export const ANNOUNCEMENT_ACTIONS = ['primary', 'dismiss'] as const;
+
+/** 用户在公告弹层上最后点了什么 */
+export type AnnouncementReceiptAction = (typeof ANNOUNCEMENT_ACTIONS)[number];
+
+/**
+ * 公告：管理端发布，App 打开时弹出。发布后不改、不删，只能停用。
+ *
+ * 文字、视频、跳转、礼物的结构见 modules/announcements/schemas.ts，写入前已校验。
+ * 没登录的用户只记总数（guest_*），不记是谁；登录用户的记录在 announcement_receipts。
+ */
+export const announcements = yadoHubSchema.table(
+  'announcements',
+  {
+    /** 公告 ID，由管理端生成：两台服务器发同一条时用同一个 ID，重发也不会多出一条 */
+    id: uuid('id').primaryKey(),
+    /** 自增序号，只用来翻页 */
+    seq: bigint('seq', { mode: 'number' }).notNull().generatedAlwaysAsIdentity(),
+    /** 产品代号，见 config/products.ts */
+    product: text('product').notNull(),
+    type: text('type', { enum: ANNOUNCEMENT_TYPES }).notNull(),
+    /** 各语言的标题和正文 */
+    texts: jsonb('texts').$type<unknown>().notNull(),
+    /** 各语言、深浅色的视频和静态图；没有时为空 */
+    media: jsonb('media').$type<unknown>(),
+    /** 主按钮去哪：App 内页面或网页；没有时为空 */
+    action: jsonb('action').$type<unknown>(),
+    /** 礼物：送多少点、多少天会员；没有时为空 */
+    gift: jsonb('gift').$type<unknown>(),
+    /** 最低 App 版本；为空表示所有版本 */
+    minVersion: text('min_version'),
+    audience: text('audience', { enum: ANNOUNCEMENT_AUDIENCES }).notNull(),
+    /** 结束时刻；为空表示一直有效，直到停用 */
+    endsAt: timestamp('ends_at', { withTimezone: true }),
+    /** 没登录的人看到的次数；同一个人换设备会重复算，只是大概 */
+    guestShownCount: integer('guest_shown_count').notNull().default(0),
+    /** 没登录的人点主按钮的次数 */
+    guestPrimaryCount: integer('guest_primary_count').notNull().default(0),
+    /** 没登录的人关掉的次数 */
+    guestDismissCount: integer('guest_dismiss_count').notNull().default(0),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    /** 发布的管理员，Logto 用户 ID */
+    createdBy: text('created_by').notNull(),
+    /** 停用时刻；为空表示没停用 */
+    stoppedAt: timestamp('stopped_at', { withTimezone: true }),
+    /** 停用的管理员 */
+    stoppedBy: text('stopped_by'),
+  },
+  (table) => [
+    uniqueIndex('announcements_seq_uniq').on(table.seq),
+    index('announcements_product_created_idx').on(table.product, table.createdAt),
+    check('announcements_type_check', sql`${table.type} in ('feature', 'notice', 'greeting', 'gift')`),
+    check('announcements_audience_check', sql`${table.audience} in ('all', 'users')`),
+    check('announcements_gift_check', sql`${table.type} <> 'gift' or ${table.gift} is not null`),
+  ],
+);
+
+/** 只发给一部分人的公告，发给了谁；注销时按用户删 */
+export const announcementRecipients = yadoHubSchema.table(
+  'announcement_recipients',
+  {
+    /** 自增序号，只用来翻页 */
+    seq: bigint('seq', { mode: 'number' }).notNull().generatedAlwaysAsIdentity(),
+    announcementId: uuid('announcement_id')
+      .notNull()
+      .references(() => announcements.id),
+    userId: text('user_id').notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.announcementId, table.userId] }),
+    index('announcement_recipients_user_idx').on(table.userId),
+  ],
+);
+
+/** 登录用户看公告的记录：每人每条一行，看到时写，点按钮、领礼物时更新；注销时按用户删 */
+export const announcementReceipts = yadoHubSchema.table(
+  'announcement_receipts',
+  {
+    /** 自增序号，只用来翻页 */
+    seq: bigint('seq', { mode: 'number' }).notNull().generatedAlwaysAsIdentity(),
+    announcementId: uuid('announcement_id')
+      .notNull()
+      .references(() => announcements.id),
+    userId: text('user_id').notNull(),
+    /** 第一次看到的时刻 */
+    shownAt: timestamp('shown_at', { withTimezone: true }).notNull().defaultNow(),
+    /** 最后点了什么；看到了但还没点（比如直接关了 App）时为空 */
+    action: text('action', { enum: ANNOUNCEMENT_ACTIONS }),
+    /** 最后点的时刻 */
+    actionAt: timestamp('action_at', { withTimezone: true }),
+    /** 领到礼物的时刻；没有礼物或还没领时为空 */
+    claimedAt: timestamp('claimed_at', { withTimezone: true }),
+    /** 看到时的 App 版本 */
+    appVersion: text('app_version').notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.announcementId, table.userId] }),
+    index('announcement_receipts_user_idx').on(table.userId),
+    index('announcement_receipts_page_idx').on(table.announcementId, table.seq),
+    check('announcement_receipts_action_check', sql`${table.action} is null or ${table.action} in ('primary', 'dismiss')`),
+  ],
+);
+
+/** 公告行 */
+export type AnnouncementRow = typeof announcements.$inferSelect;
 
 /** 机器行 */
 export type AgentMachineRow = typeof agentMachines.$inferSelect;

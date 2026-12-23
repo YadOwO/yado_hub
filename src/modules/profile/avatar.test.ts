@@ -4,8 +4,9 @@ import { afterEach, beforeEach, describe, it, mock } from 'node:test';
 import type { IAvatarStorageConfig } from '../../config/avatar-storage.js';
 import { ContentModerationError, type IModerationVerdict } from '../../shared/aliyun-green.js';
 import { AppError, ErrorCode, profileUpdateFailed } from '../../shared/errors.js';
+import { isJpeg } from '../../shared/image.js';
 import type { ILogtoProfilePatch } from '../../shared/logto-management.js';
-import { changeAvatar, deleteUserAvatars, isJpeg, type IAvatarChangeDeps } from './avatar.js';
+import { changeAvatar, deleteUserAvatars, type IAvatarChangeDeps } from './avatar.js';
 
 /** 测试用的存储配置，密钥是假的 */
 const STORAGE: IAvatarStorageConfig = {

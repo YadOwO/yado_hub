@@ -1,8 +1,8 @@
 /**
  * 注销账号的编排：所有芽豆 App 共用一个 Logto 账号，注销统一由 hub 删完各服务的数据，最后删 Logto 用户。
  *
- * 顺序：注销名单 → 意见反馈 → 数据联动授权 → 内容审核记录 → 头像 → 下游服务 → Logto → 记下已完成。
- * 即：写注销名单 → 删 hub 自己的意见反馈、数据联动授权记录、内容审核记录 → 删 OSS 里的头像
+ * 顺序：注销名单 → 意见反馈 → 数据联动授权 → 公告记录 → 内容审核记录 → 头像 → 下游服务 → Logto → 记下已完成。
+ * 即：写注销名单 → 删 hub 自己的意见反馈、数据联动授权记录、公告记录、内容审核记录 → 删 OSS 里的头像
  * → 按配置顺序调各下游服务的内部删除接口 → 删 Logto 用户。
  * 任何一步失败立即抛出，后面的步骤都不执行；每一步都可以重复执行，App 重试时从头再走一遍。
  * Logto 用户放在最后删：删了之后 App 就拿不到新 token，也就没法再重试。
@@ -49,6 +49,8 @@ export interface IAccountDeletionSteps {
   deleteFeedback(userId: string): Promise<number>;
   /** 物理删除用户的数据联动授权记录，返回删除的行数 */
   deleteDataLinks(userId: string): Promise<number>;
+  /** 删除用户的公告记录：看过哪些公告、点了什么、哪些公告专门发给了他，返回删除的行数 */
+  deleteAnnouncementRecords(userId: string): Promise<number>;
   /** 删除用户的内容审核记录，返回删除的行数 */
   deleteModerationRecords(userId: string): Promise<number>;
   /** 删除用户在 OSS 里的全部头像，返回删除的文件数；没配头像存储时返回 0。失败抛 502 ACCOUNT_DELETION_FAILED（avatars） */
@@ -106,6 +108,10 @@ export async function deleteAccountEverywhere(
   stepStartedAt = Date.now();
   const linkCount = await steps.deleteDataLinks(userId);
   logStep({ userId, step: 'data_links', linkCount, ms: Date.now() - stepStartedAt });
+
+  stepStartedAt = Date.now();
+  const announcementRecordCount = await steps.deleteAnnouncementRecords(userId);
+  logStep({ userId, step: 'announcements', announcementRecordCount, ms: Date.now() - stepStartedAt });
 
   stepStartedAt = Date.now();
   const moderationRecordCount = await steps.deleteModerationRecords(userId);
