@@ -202,7 +202,7 @@ export type GiftClaimResult = z.infer<typeof GiftClaimResultSchema>;
 export const AdminAnnouncementSchema = AnnouncementContentSchema.extend({
   id: z.uuid(),
   seq: z.number().int().openapi({ description: '翻页用的序号' }),
-  product: z.enum(PRODUCT_CODES),
+  product: z.string().openapi({ description: '产品代号', example: 'yadoa' }),
   type: z.enum(ANNOUNCEMENT_TYPES),
   minVersion: z.string().nullable(),
   audience: z.enum(ANNOUNCEMENT_AUDIENCES),
@@ -239,3 +239,14 @@ export const AnnouncementReceiptSchema = z
 
 /** 管理端：一个用户看这条公告的情况 */
 export type AnnouncementReceiptDTO = z.infer<typeof AnnouncementReceiptSchema>;
+
+/** 管理端：批量发送前核对名单的结果。found 已去重，label 给管理员确认是不是这个人；missing 是找不到的原文 */
+export const ResolveUsersResultSchema = z
+  .object({
+    found: z.array(z.object({ userId: z.string(), label: z.string().openapi({ description: '昵称、用户名或邮箱' }) })),
+    missing: z.array(z.string()),
+  })
+  .openapi('ResolveUsersResult');
+
+/** 管理端：批量发送前核对名单的结果 */
+export type ResolveUsersResult = z.infer<typeof ResolveUsersResultSchema>;

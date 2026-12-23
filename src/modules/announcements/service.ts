@@ -27,6 +27,7 @@ import {
 } from '../../shared/errors.js';
 import { createLogtoManagementClient } from '../../shared/logto-management.js';
 import { openObjectStore } from '../../shared/open-store.js';
+import { type IPage, toPage } from '../../shared/pagination.js';
 import { lockUserScope } from '../../shared/user-lock.js';
 import { createAccountAgeLookup, deliverGift, GIFT_SERVICE_NAME, isAccountEligible } from './gift.js';
 import { isMediaOwned, mediaBaseUrl, uploadMedia, type MediaContentType } from './media.js';
@@ -41,7 +42,7 @@ import {
   type GiftClaimResult,
   type PublishAnnouncement,
 } from './schemas.js';
-import { selectAnnouncements, type ICandidate } from './select.js';
+import { compareVersions, selectAnnouncements, type ICandidate } from './select.js';
 
 /** 公告用户记录取 advisory lock 用的 scope：写记录与注销删记录必须用同一个值 */
 const ANNOUNCEMENTS_LOCK_SCOPE = 'announcements_user';
@@ -293,20 +294,20 @@ export async function publishAnnouncement(input: PublishAnnouncement, adminId: s
     }
     if (type === 'feature' && input.recipients === null && minVersion !== null) {
       const live = await tx
-        .select({ id: announcements.id })
+        .select({ id: announcements.id, minVersion: announcements.minVersion })
         .from(announcements)
         .where(
           and(
             eq(announcements.product, product),
             eq(announcements.type, 'feature'),
             eq(announcements.audience, 'all'),
-            eq(announcements.minVersion, minVersion),
             isLive(now),
           ),
-        )
-        .limit(1);
-      if (live[0] !== undefined) {
-        throw announcementFeatureExists(live[0].id);
+        );
+      // 按版本大小比，不按字符串比：1.8 和 1.8.0 是同一个版本
+      const duplicate = live.find((row) => row.minVersion !== null && compareVersions(row.minVersion, minVersion) === 0);
+      if (duplicate !== undefined) {
+        throw announcementFeatureExists(duplicate.id);
       }
     }
     await tx.insert(announcements).values({
@@ -370,7 +371,7 @@ async function toAdminDTOs(rows: readonly AnnouncementRow[]): Promise<AdminAnnou
       ...contentOf(row),
       id: row.id,
       seq: row.seq,
-      product: row.product === 'yadoi' ? 'yadoi' : 'yadoa',
+      product: row.product,
       type: row.type,
       minVersion: row.minVersion,
       audience: row.audience,
@@ -406,15 +407,15 @@ export async function listAdminAnnouncements(
   product: ProductCode,
   limit: number,
   before: number | undefined,
-): Promise<{ items: AdminAnnouncementDTO[]; nextBefore: number | null }> {
+): Promise<IPage<AdminAnnouncementDTO>> {
   const rows = await db
     .select()
     .from(announcements)
     .where(and(eq(announcements.product, product), before === undefined ? undefined : lt(announcements.seq, before)))
     .orderBy(desc(announcements.seq))
     .limit(limit + 1);
-  const page = rows.slice(0, limit);
-  return { items: await toAdminDTOs(page), nextBefore: rows.length > limit ? (page.at(-1)?.seq ?? null) : null };
+  const page = toPage(rows, limit, (row) => row.seq);
+  return { items: await toAdminDTOs(page.items), nextBefore: page.nextBefore };
 }
 
 /**
@@ -427,7 +428,7 @@ export async function listReceipts(
   isUnseen: boolean,
   limit: number,
   before: number | undefined,
-): Promise<{ items: AnnouncementReceiptDTO[]; nextBefore: number | null }> {
+): Promise<IPage<AnnouncementReceiptDTO>> {
   if (isUnseen) {
     const rows = await db
       .select({ seq: announcementRecipients.seq, userId: announcementRecipients.userId })
@@ -448,10 +449,10 @@ export async function listReceipts(
       )
       .orderBy(desc(announcementRecipients.seq))
       .limit(limit + 1);
-    const page = rows.slice(0, limit);
+    const page = toPage(rows, limit, (row) => row.seq);
     return {
-      items: page.map((row) => ({ ...row, shownAt: null, action: null, actionAt: null, claimedAt: null, appVersion: null })),
-      nextBefore: rows.length > limit ? (page.at(-1)?.seq ?? null) : null,
+      items: page.items.map((row) => ({ ...row, shownAt: null, action: null, actionAt: null, claimedAt: null, appVersion: null })),
+      nextBefore: page.nextBefore,
     };
   }
   const rows = await db
@@ -462,9 +463,9 @@ export async function listReceipts(
     )
     .orderBy(desc(announcementReceipts.seq))
     .limit(limit + 1);
-  const page = rows.slice(0, limit);
+  const page = toPage(rows, limit, (row) => row.seq);
   return {
-    items: page.map((row) => ({
+    items: page.items.map((row) => ({
       seq: row.seq,
       userId: row.userId,
       shownAt: row.shownAt.toISOString(),
@@ -473,6 +474,6 @@ export async function listReceipts(
       claimedAt: row.claimedAt?.toISOString() ?? null,
       appVersion: row.appVersion,
     })),
-    nextBefore: rows.length > limit ? (page.at(-1)?.seq ?? null) : null,
+    nextBefore: page.nextBefore,
   };
 }

@@ -4,9 +4,6 @@
 import type { AnnouncementType } from '../../db/schema.js';
 import type { AnnouncementContent, AnnouncementDTO, AnnouncementLanguage } from './schemas.js';
 
-/** 除新功能外最多给几条：App 一次打开只弹一条，给多了没用 */
-const MAX_ITEMS = 5;
-
 /** 同时有几条时谁先弹：数字小的先 */
 const TYPE_ORDER: Record<AnnouncementType, number> = { notice: 0, gift: 1, greeting: 2, feature: 3 };
 
@@ -64,6 +61,7 @@ function toDTO(candidate: ICandidate, language: AnnouncementLanguage): Announcem
  * 筛出当前版本、语言能看的公告，按「通知、礼物、祝福、新功能」排好，同类里新的在前。
  *
  * 新功能只留最新的一条：隔了几个版本才更新的人，不把每个版本的介绍都看一遍。
+ * 其他类型全部返回，不限条数：看过哪些只有 App 知道，它取第一条没看过的来弹，截断会让排在后面的永远弹不出来。
  */
 export function selectAnnouncements(
   candidates: readonly ICandidate[],
@@ -76,6 +74,6 @@ export function selectAnnouncements(
     .map((item) => toDTO(item, language))
     .filter((item) => item !== null);
   const feature = visible.find((item) => item.type === 'feature');
-  const others = visible.filter((item) => item.type !== 'feature').slice(0, MAX_ITEMS);
+  const others = visible.filter((item) => item.type !== 'feature');
   return feature === undefined ? others : [...others, feature];
 }

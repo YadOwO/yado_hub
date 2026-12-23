@@ -46,6 +46,13 @@ describe('挑公告', () => {
     assert.deepEqual(ids(selectAnnouncements(items, '1.8', 'zh-Hans')), ['notice-new', 'notice-old', 'gift', 'greeting', 'feature-new']);
   });
 
+  it('新功能以外的不限条数，排在后面的也要给', () => {
+    const notices = Array.from({ length: 6 }, (_, index) => candidate(`notice-${index}`));
+    const result = ids(selectAnnouncements([candidate('gift', { type: 'gift' }), ...notices], '1.8', 'zh-Hans'));
+    assert.deepEqual(result.toSorted(), ['gift', ...notices.map((item) => item.id)].toSorted());
+    assert.equal(result.at(-1), 'gift');
+  });
+
   it('没填繁体用简体，没填英文不给英文用户；视频同理，但只少视频不少文字', () => {
     const clip = { videoUrl: 'https://a.example/v.mp4', imageUrl: 'https://a.example/v.png' };
     const chineseOnly = candidate('a', { texts: { 'zh-Hans': { title: '标题', body: '' } } });

@@ -13,6 +13,7 @@ import { requireAuth } from '../../middleware/auth.js';
 import { badRequest, payloadTooLarge, serviceNotConfigured } from '../../shared/errors.js';
 import { createLogtoManagementClient } from '../../shared/logto-management.js';
 import { createApp, jsonError } from '../../shared/openapi.js';
+import { NextBeforeSchema, PageQuerySchema } from '../../shared/pagination.js';
 import { MEDIA_CONTENT_TYPES, parseMediaContentType, VIDEO_MAX_BYTES } from './media.js';
 import { MAX_RESOLVE_ENTRIES, resolveUsers } from './recipients.js';
 import {
@@ -20,6 +21,7 @@ import {
   AnnouncementParamsSchema,
   AnnouncementReceiptSchema,
   PublishAnnouncementSchema,
+  ResolveUsersResultSchema,
 } from './schemas.js';
 import {
   getAdminAnnouncement,
@@ -45,15 +47,6 @@ const IdParamsSchema = AnnouncementParamsSchema.pick({ id: true });
 /** 查询参数里的产品代号；路径参数的 schema 标了 in: path，不能直接拿来用 */
 const ProductQuerySchema = z.enum(PRODUCT_CODES).openapi({ param: { name: 'product', in: 'query' }, description: '产品代号' });
 
-/** 翻页参数 */
-const PageQuerySchema = z.object({
-  before: z.coerce.number().int().positive().optional().openapi({ description: '上一页的 nextBefore' }),
-  limit: z.coerce.number().int().min(1).max(100).default(30),
-});
-
-/** 翻页响应里的下一页游标 */
-const nextBefore = z.number().int().nullable();
-
 app.openapi(
   createRoute({
     method: 'get',
@@ -68,7 +61,9 @@ app.openapi(
         description: '新的在前，带统计',
         content: {
           'application/json': {
-            schema: z.object({ items: z.array(AdminAnnouncementSchema), nextBefore }).openapi('AdminAnnouncementList'),
+            schema: z
+              .object({ items: z.array(AdminAnnouncementSchema), nextBefore: NextBeforeSchema })
+              .openapi('AdminAnnouncementList'),
           },
         },
       },
@@ -163,16 +158,7 @@ app.openapi(
     responses: {
       200: {
         description: '核对结果',
-        content: {
-          'application/json': {
-            schema: z
-              .object({
-                found: z.array(z.object({ userId: z.string(), label: z.string().openapi({ description: '昵称、用户名或邮箱' }) })),
-                missing: z.array(z.string()),
-              })
-              .openapi('ResolveUsersResult'),
-          },
-        },
+        content: { 'application/json': { schema: ResolveUsersResultSchema } },
       },
       400: jsonError('参数校验失败'),
       502: jsonError('调 Logto 失败，可重试'),
@@ -223,7 +209,11 @@ app.openapi(
         content: {
           'application/json': {
             schema: z
-              .object({ announcement: AdminAnnouncementSchema, items: z.array(AnnouncementReceiptSchema), nextBefore })
+              .object({
+                announcement: AdminAnnouncementSchema,
+                items: z.array(AnnouncementReceiptSchema),
+                nextBefore: NextBeforeSchema,
+              })
               .openapi('AnnouncementReceiptList'),
           },
         },

@@ -222,12 +222,13 @@ agentd 用（机器凭证，不是 Logto 登录）：
    `/v1/account` 下的注销相关接口用 `requireAuthIncludingDeleted`，所以中途失败后可以用同一个 token 重新验证并重试。
 2. 删除 hub 自己的意见反馈（反馈单只留不含用户与正文的匿名统计）。
 3. 物理删除这个用户在 `yado_hub.data_links` 里的全部数据联动授权记录。
-4. 删除这个用户在 `yado_hub.content_moderation_records` 里的内容审核记录。
-5. 删除这个用户在对象存储里各产品文件夹下的全部头像（没配头像存储时跳过）；失败返回 502，`details.step` 为 `avatars`。
-6. 按 `ACCOUNT_DELETION_SERVICES` 的顺序调各下游服务的内部接口 `DELETE {地址}/internal/v1/users/{userId}`，
+4. 删除这个用户的公告记录：`yado_hub.announcement_receipts`（看过哪些公告、点了什么）和 `yado_hub.announcement_recipients`（点名发给他的名单）。
+5. 删除这个用户在 `yado_hub.content_moderation_records` 里的内容审核记录。
+6. 删除这个用户在对象存储里各产品文件夹下的全部头像（没配头像存储时跳过）；失败返回 502，`details.step` 为 `avatars`。
+7. 按 `ACCOUNT_DELETION_SERVICES` 的顺序调各下游服务的内部接口 `DELETE {地址}/internal/v1/users/{userId}`，
    每个服务用 `ACCOUNT_DELETION_TOKENS` 里各自的机器凭证。下游各自删数据、写自己的注销名单，可重复调用。
-7. 全部成功后，用 Logto Management API 删除 Logto 用户（404 算成功）。Logto 用户最后删：删了 App 就拿不到新 token，没法再重试。
-8. 记下 `completed_at`。
+8. 全部成功后，用 Logto Management API 删除 Logto 用户（404 算成功）。Logto 用户最后删：删了 App 就拿不到新 token，没法再重试。
+9. 记下 `completed_at`。
 
 任何一步失败（非 2xx、超时、网络错误）立即停下，返回 502 `ACCOUNT_DELETION_FAILED`，前面的步骤不回滚，App 重试时从头再走一遍。
 `deleted_users` 里 `completed_at` 为空的行就是中途失败、用户还没重试成功的注销，可以据此排查：

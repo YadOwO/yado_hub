@@ -57,7 +57,7 @@ function publish(overrides: Partial<Parameters<typeof service.publishAnnouncemen
 const gift = { points: 60, pointsValidDays: 30, membershipDays: 0, allowsNewAccounts: true };
 /** 判断错误的状态码 */
 const hasStatus = (status: number) => (error: unknown) => error instanceof AppError && error.status === status;
-/** 用户能看到的公告 ID；公告一多会超过每次的条数，所以测完就停用 */
+/** 用户能看到的公告 ID；各用例测完就停用自己发的公告，免得互相影响 */
 const seenBy = async (userId: string): Promise<string[]> =>
   (await service.listUserAnnouncements(userId, 'yadoa', '9999.0', 'zh-Hans')).map((item) => item.id);
 /** 没登录能看到的公告 ID */
@@ -97,6 +97,7 @@ describe('公告（连数据库）', { skip: shouldSkip ? '没设 TEST_DATABASE_
     const minVersion = `${1000 + Math.floor(Math.random() * 8000)}.1`;
     const first = await publish({ type: 'feature', minVersion });
     await assert.rejects(publish({ type: 'feature', minVersion }), hasStatus(409));
+    await assert.rejects(publish({ type: 'feature', minVersion: `${minVersion}.0` }), hasStatus(409));
     await service.stopAnnouncement(first.id, 'admin');
     const second = await publish({ type: 'feature', minVersion });
     await service.stopAnnouncement(second.id, 'admin');
