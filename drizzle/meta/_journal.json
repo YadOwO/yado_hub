@@ -64,6 +64,13 @@
       "when": 1797236212350,
       "tag": "0008_content_moderation_records",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1798015450722,
+      "tag": "0009_announcements",
+      "breakpoints": true
     }
   ]
 }

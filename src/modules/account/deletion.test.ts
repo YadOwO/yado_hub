@@ -55,6 +55,11 @@ class FakeSteps implements IAccountDeletionSteps {
     return Promise.resolve(1);
   }
 
+  deleteAnnouncementRecords(userId: string): Promise<number> {
+    this.record(`announcements:${userId}`);
+    return Promise.resolve(5);
+  }
+
   deleteModerationRecords(userId: string): Promise<number> {
     this.record(`moderation:${userId}`);
     return Promise.resolve(4);
@@ -108,6 +113,7 @@ describe('deleteAccountEverywhere', () => {
       'markDeleted:u1',
       'feedback:u1',
       'dataLinks:u1',
+      'announcements:u1',
       'moderation:u1',
       'avatars:u1',
       'yado-ai:u1',
@@ -125,6 +131,7 @@ describe('deleteAccountEverywhere', () => {
       'markDeleted:dev',
       'feedback:dev',
       'dataLinks:dev',
+      'announcements:dev',
       'moderation:dev',
       'avatars:dev',
       'yado-ai:dev',
@@ -139,6 +146,7 @@ describe('deleteAccountEverywhere', () => {
       'markDeleted:u1',
       'feedback:u1',
       'dataLinks:u1',
+      'announcements:u1',
       'moderation:u1',
       'avatars:u1',
       'yado-ai:u1',
@@ -152,7 +160,7 @@ describe('deleteAccountEverywhere', () => {
       new AppError(502, ErrorCode.AccountDeletionFailed, '注销没有完成', { step: 'avatars' }),
     );
     await assert.rejects(deleteAccountEverywhere('u1', FULL_PLAN, steps), isDeletionFailure('avatars'));
-    assert.deepEqual(steps.calls, ['markDeleted:u1', 'feedback:u1', 'dataLinks:u1', 'moderation:u1', 'avatars:u1']);
+    assert.deepEqual(steps.calls, ['markDeleted:u1', 'feedback:u1', 'dataLinks:u1', 'announcements:u1', 'moderation:u1', 'avatars:u1']);
   });
 
   it('删意见反馈失败：不删联动授权，也不调任何下游服务', async () => {

@@ -25,7 +25,6 @@ import {
   payloadTooLarge,
   profileUpdateFailed,
 } from '../../shared/errors.js';
-import { createCosStore } from '../../shared/cos.js';
 import type { ILogtoManagementClient } from '../../shared/logto-management.js';
 import {
   deleteObjectsWithPrefix,
@@ -35,7 +34,7 @@ import {
   type IObjectStore,
   type IStorageRequestOptions,
 } from '../../shared/object-storage.js';
-import { createOssStore } from '../../shared/oss.js';
+import { openObjectStore } from '../../shared/open-store.js';
 import { moderateProfileContent } from './moderation.js';
 import type { AvatarChangedDTO } from './schemas.js';
 
@@ -95,7 +94,7 @@ export function avatarUserFolder(storage: Pick<IAvatarStorageConfig, 'env'>, pro
 
 /** 按配置选阿里云 OSS 或腾讯云 COS */
 export function avatarObjectStore(storage: IAvatarStorageConfig): IObjectStore {
-  return storage.provider === 'tencent-cos' ? createCosStore(storage) : createOssStore(storage);
+  return openObjectStore(storage);
 }
 
 /** 判断文件内容是不是 JPEG（只看开头的标记，图片能不能解码交给审核服务和 App） */

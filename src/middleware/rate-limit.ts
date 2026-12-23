@@ -176,3 +176,9 @@ const NAME_RATE_LIMIT_PER_DAY = 50;
 
 /** 限制用户改昵称的频率；和换头像各用一份额度 */
 export const nameRateLimit = createUserRateLimit(NAME_RATE_LIMIT_PER_MINUTE, NAME_RATE_LIMIT_PER_DAY, '操作过于频繁，请稍后再试');
+
+/** 限制登录用户取公告、报「看到了、点了什么」的频率；App 每次回到前台最多取一次，正常使用远低于此 */
+export const announcementRateLimit = createUserRateLimit(60, 2000, '操作过于频繁，请稍后再试');
+
+/** 限制用户领公告礼物的频率；重复领不会重复入账，这里只防脚本循环调用点数服务 */
+export const giftClaimRateLimit = createUserRateLimit(10, 100, '操作过于频繁，请稍后再试');

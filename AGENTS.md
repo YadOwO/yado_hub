@@ -63,6 +63,8 @@ modules/admin/index.ts          管理端汇总与管理入口状态，可以引
 modules/links/                  数据联动 /v1/links：用户授权记录（data_links），授权后用 ACCOUNT_DELETION_* 里对应服务的机器凭证调来源后端的内部汇总接口；路径用 {source}/{target}，不按 {product}
 modules/exchange-rates/         汇率 GET /v1/exchange-rates/latest：公开接口（不登录），定时任务（refresh.ts）每 6 小时检查、超过 12 小时就从
                                 Frankfurter 重新取（sources.ts），取不到时用 EXCHANGE_RATES_MIRROR_URL（另一台 hub）；整表存 exchange_rate_snapshots
+modules/announcements/          公告 /v1/announcements：管理端发布，App 打开时弹出。没登录只能取发给所有人的、只记总数；登录后按人记看过没有、点了什么。
+                                礼物由 hub 判断能不能领，再调 yado_ai 的内部接口入账；视频和图片存头像同一个桶
 modules/profile/                个人资料 /v1/profile：换头像（App 交 JPEG，hub 存对象存储（广州阿里云 OSS、美国腾讯云 COS）→ 审核 → 写 Logto → 删旧头像）、改昵称（审核 → 写 Logto）；
                                 配了 CONTENT_MODERATION_*（只有广州）时先过阿里云内容安全再写，审核记录存 content_moderation_records（180 天）；
                                 Logto 账户中心里头像、昵称对用户只读，只能经这里改
@@ -100,6 +102,8 @@ middleware/                     请求级横切逻辑（鉴权、管理员、限
   鉴权。凭证只在 `AGENT_MACHINE_TOKENS` 存 sha256；不要把其他接口挂到机器凭证上。
 - 例外：`/v1/exchange-rates` 下是公开的汇率数据，不含任何用户数据，不挂鉴权（没登录、离线模式的用户也要记外币账）；
   不要往这个模块里加按用户读写的接口。
+- 例外：`/v1/announcements/{product}` 和 `/v1/announcements/{product}/{id}/guest-events` 不挂鉴权（没登录的人也要收到公告），
+  只返回发给所有人的公告、只加总数；不要让它们收账号或设备标识，也不要返回点名发送的公告。
 - `requireAuth` 会拒绝注销名单（`yado_hub.deleted_users`）里的用户；只有 `/v1/account` 下的注销相关接口（`DELETE /v1/account`、
   注销前验证身份、注销前数据汇总）用 `requireAuthIncludingDeleted`，使注销中途失败的用户可以重新验证并重试。
   注销的步骤失败要立即停下并返回错误，不要吞掉错误继续删 Logto 用户。

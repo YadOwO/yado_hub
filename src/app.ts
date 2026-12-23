@@ -14,6 +14,7 @@ import { pingDb } from './db/index.js';
 import accountRoutes from './modules/account/routes.js';
 import adminRoutes from './modules/admin/index.js';
 import agentRoutes from './modules/agents/routes.js';
+import announcementRoutes from './modules/announcements/routes.js';
 import exchangeRatesRoutes from './modules/exchange-rates/routes.js';
 import feedbackRoutes from './modules/feedback/routes.js';
 import linksRoutes from './modules/links/routes.js';
@@ -80,6 +81,8 @@ app.route('/v1/account', accountRoutes);
 app.route('/v1/profile', profileRoutes);
 // 汇率：公开数据，不需要登录（离线模式的用户也要记外币账）
 app.route('/v1/exchange-rates', exchangeRatesRoutes);
+// 公告：没登录也能收到（只有发给所有人的），登录后走 /mine、记看过没有、领礼物
+app.route('/v1/announcements', announcementRoutes);
 // agent 同步接口用机器凭证鉴权，只给 Mac 上的 agentd 用；管理端在 /v1/admin/agents
 app.route('/v1/agents', agentRoutes);
 app.route('/v1/admin', adminRoutes);

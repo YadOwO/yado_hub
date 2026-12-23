@@ -11,6 +11,7 @@ import { requireAuth } from '../../middleware/auth.js';
 import { createApp, jsonError } from '../../shared/openapi.js';
 import agentAdminRoutes from '../agents/admin-routes.js';
 import { countAgentInbox, countOpenIdeas } from '../agents/service.js';
+import announcementAdminRoutes from '../announcements/admin-routes.js';
 import feedbackAdminRoutes from '../feedback/admin-routes.js';
 import { countPendingTickets } from '../feedback/service.js';
 import adminUsersRoutes from './users-routes.js';
@@ -69,6 +70,9 @@ app.route('/feedback', feedbackAdminRoutes);
 
 /** agent 管理：/v1/admin/agents/... */
 app.route('/agents', agentAdminRoutes);
+
+/** 公告管理：/v1/admin/announcements/... */
+app.route('/announcements', announcementAdminRoutes);
 
 /** 用户资料查询：POST /v1/admin/users/lookup */
 app.route('/users', adminUsersRoutes);

@@ -128,6 +128,12 @@ export interface ILogtoManagementClient {
    * 其他状态码、响应结构不符、网络错误或超时抛 502 ADMIN_USERS_UNAVAILABLE。
    */
   getUserSummary(userId: string): Promise<ILogtoUserSummary | null>;
+
+  /**
+   * 管理端按邮箱或用户名找用户（GET /users 精确匹配，不分大小写）；没有时返回 null。
+   * 其他状态码、响应结构不符、网络错误或超时抛 502 ADMIN_USERS_UNAVAILABLE。
+   */
+  findUser(field: 'primaryEmail' | 'username', value: string): Promise<ILogtoUserSummary | null>;
 }
 
 /** 决定上游调用失败时对外抛哪个错误：注销删用户抛 ACCOUNT_DELETION_FAILED，验证身份抛 IDENTITY_VERIFICATION_UNAVAILABLE */
@@ -473,6 +479,34 @@ export function createLogtoManagementClient(
       const summary = parseUserSummary(body);
       if (summary === null) {
         throw upstreamFailure('admin_get_user_body', '响应结构不符', adminUsersFailure);
+      }
+      return summary;
+    },
+
+    async findUser(field: 'primaryEmail' | 'username', value: string): Promise<ILogtoUserSummary | null> {
+      const query = new URLSearchParams([
+        [`search.${field}`, value],
+        // 不写 mode 时 Logto 默认是模糊匹配，会把别人也找出来
+        [`mode.${field}`, 'exact'],
+        ['page', '1'],
+        ['page_size', '2'],
+      ]);
+      const response = await callApi('admin_find_user', adminUsersFailure, `/users?${query.toString()}`, { method: 'GET' });
+      if (response.status !== 200) {
+        await response.arrayBuffer().catch(() => undefined);
+        throw upstreamFailure('admin_find_user', `HTTP ${response.status}`, adminUsersFailure);
+      }
+      const body = await readJsonBody(response, 'admin_find_user_body', adminUsersFailure);
+      if (!Array.isArray(body)) {
+        throw upstreamFailure('admin_find_user_body', '响应结构不符', adminUsersFailure);
+      }
+      const first: unknown = body[0];
+      if (first === undefined) {
+        return null;
+      }
+      const summary = parseUserSummary(first);
+      if (summary === null) {
+        throw upstreamFailure('admin_find_user_body', '响应结构不符', adminUsersFailure);
       }
       return summary;
     },

@@ -203,6 +203,10 @@ class FakeLogtoClient implements ILogtoManagementClient {
     return this.respond(`updateUserProfile:${userId}`, undefined);
   }
 
+  findUser(field: 'primaryEmail' | 'username', value: string): Promise<null> {
+    return this.respond(`findUser:${field}:${value}`, null);
+  }
+
   getUserSummary(userId: string): Promise<null> {
     return this.respond(`getUserSummary:${userId}`, null);
   }

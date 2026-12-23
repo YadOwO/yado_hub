@@ -2,7 +2,7 @@
  * 注销账号：把 deletion.ts 的编排、verification.ts 的验证身份与票据、summary.ts 的数据汇总，
  * 接上配置、数据库、下游服务与 Logto。
  *
- * 本模块汇总各功能的用户数据删除，所以可以引用各功能的 service；hub 自己目前有意见反馈、数据联动授权、
+ * 本模块汇总各功能的用户数据删除，所以可以引用各功能的 service；hub 自己目前有意见反馈、数据联动授权、公告记录、
  * 内容审核记录与 OSS 里的头像。
  */
 import { env } from '../../config/env.js';
@@ -10,6 +10,7 @@ import { markUserDeleted, markUserDeletionCompleted } from '../../shared/deleted
 import { serviceNotConfigured } from '../../shared/errors.js';
 import { verifyLogtoIdToken } from '../../shared/logto-jwks.js';
 import { createLogtoManagementClient } from '../../shared/logto-management.js';
+import { deleteUserAnnouncementRecords } from '../announcements/service.js';
 import { deleteUserFeedbackData } from '../feedback/service.js';
 import { deleteUserDataLinks } from '../links/service.js';
 import { deleteUserAvatarFiles, deleteUserModerationRecords } from '../profile/service.js';
@@ -92,6 +93,7 @@ export async function deleteAccount(userId: string, ticket: string | undefined):
     markUserDeleted,
     deleteFeedback: deleteUserFeedbackData,
     deleteDataLinks: deleteUserDataLinks,
+    deleteAnnouncementRecords: deleteUserAnnouncementRecords,
     deleteModerationRecords: deleteUserModerationRecords,
     deleteAvatars: deleteUserAvatarFiles,
     deleteFromService: (service, id) => deleteUserFromService(service, id),

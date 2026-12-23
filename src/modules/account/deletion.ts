@@ -49,6 +49,8 @@ export interface IAccountDeletionSteps {
   deleteFeedback(userId: string): Promise<number>;
   /** 物理删除用户的数据联动授权记录，返回删除的行数 */
   deleteDataLinks(userId: string): Promise<number>;
+  /** 删除用户的公告记录：看过哪些公告、点了什么、哪些公告专门发给了他，返回删除的行数 */
+  deleteAnnouncementRecords(userId: string): Promise<number>;
   /** 删除用户的内容审核记录，返回删除的行数 */
   deleteModerationRecords(userId: string): Promise<number>;
   /** 删除用户在 OSS 里的全部头像，返回删除的文件数；没配头像存储时返回 0。失败抛 502 ACCOUNT_DELETION_FAILED（avatars） */
@@ -106,6 +108,10 @@ export async function deleteAccountEverywhere(
   stepStartedAt = Date.now();
   const linkCount = await steps.deleteDataLinks(userId);
   logStep({ userId, step: 'data_links', linkCount, ms: Date.now() - stepStartedAt });
+
+  stepStartedAt = Date.now();
+  const announcementRecordCount = await steps.deleteAnnouncementRecords(userId);
+  logStep({ userId, step: 'announcements', announcementRecordCount, ms: Date.now() - stepStartedAt });
 
   stepStartedAt = Date.now();
   const moderationRecordCount = await steps.deleteModerationRecords(userId);
