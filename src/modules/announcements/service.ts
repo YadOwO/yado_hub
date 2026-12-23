@@ -30,7 +30,14 @@ import { createLogtoManagementClient } from '../../shared/logto-management.js';
 import { openObjectStore } from '../../shared/open-store.js';
 import { type IPage, toPage } from '../../shared/pagination.js';
 import { lockUserScope } from '../../shared/user-lock.js';
-import { createAccountAgeLookup, deliverGift, GIFT_SERVICE_NAME, isAccountEligible } from './gift.js';
+import {
+  createAccountAgeLookup,
+  createSingleAgeLookup,
+  deliverGift,
+  GIFT_SERVICE_NAME,
+  isAccountEligible,
+  LIST_AGE_LOOKUP_TIMEOUT_MS,
+} from './gift.js';
 import { isMediaOwned, mediaBaseUrl, uploadMedia, type MediaContentType } from './media.js';
 import {
   AnnouncementContentSchema,
@@ -117,12 +124,14 @@ export async function listUserAnnouncements(
       and(eq(announcementReceipts.announcementId, announcements.id), eq(announcementReceipts.userId, userId)),
     )
     .where(and(eq(announcements.product, product), isLive(new Date()), isAddressedTo(userId)));
+  const lookupOnce =
+    lookupCreatedAt === null ? null : createSingleAgeLookup(lookupCreatedAt, userId, LIST_AGE_LOOKUP_TIMEOUT_MS);
   const candidates: ICandidate[] = [];
   for (const candidate of rows.filter((row) => row.claimedAt === null).flatMap((row) => toCandidate(row.announcement))) {
-    // Logto 一时查不到时只少这一条礼物，下次打开再看，不影响别的公告
+    // 注册时间每次请求最多查一次、最多等 2 秒；查不到时只少不给新账号领的礼物，下次打开再看，不影响别的公告
     const isEligible =
       candidate.gift === null ||
-      (await isAccountEligible(candidate.gift, candidate.createdAt, userId, lookupCreatedAt).catch(() => false));
+      (await isAccountEligible(candidate.gift, candidate.createdAt, userId, lookupOnce).catch(() => false));
     if (isEligible) {
       candidates.push(candidate);
     }

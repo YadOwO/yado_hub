@@ -19,6 +19,9 @@ const GIFT_TIMEOUT_MS = 10_000;
 /** 最多记住多少个账号的注册时间 */
 const CREATED_AT_CACHE_SIZE = 5_000;
 
+/** 取公告列表时等注册时间的最长时间（毫秒）；App 取公告 5 秒超时，要留出余量 */
+export const LIST_AGE_LOOKUP_TIMEOUT_MS = 2_000;
+
 /** 礼物 */
 export type Gift = NonNullable<AnnouncementContent['gift']>;
 
@@ -46,6 +49,38 @@ export function createAccountAgeLookup(
     const value = new Date(createdAt);
     cache.set(userId, value);
     return value;
+  };
+}
+
+/**
+ * 把查注册时间包成一次请求内最多查一次、限时等待的函数；第一次调用时才真的去查，
+ * 之后不管查到、查不到、出错还是超时都沿用同一个结果。每次请求都要新建，不能跨请求、跨用户共用。
+ *
+ * 超时只是不再等，不取消底层查询：它晚到的成功结果仍能被 createAccountAgeLookup 记住，下次打开就有。
+ *
+ * @returns 查询函数；底层查询出错或超过 timeoutMs 时抛错
+ */
+export function createSingleAgeLookup(
+  lookup: (userId: string) => Promise<Date | null>,
+  userId: string,
+  timeoutMs: number,
+): () => Promise<Date | null> {
+  let pending: Promise<Date | null> | null = null;
+  /** 查一次，最多等 timeoutMs */
+  const lookupWithTimeout = async (): Promise<Date | null> => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<never>((_resolve, reject) => {
+      timer = setTimeout(() => reject(new Error('查注册时间超时')), timeoutMs);
+    });
+    try {
+      return await Promise.race([lookup(userId), timeout]);
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+  return () => {
+    pending ??= lookupWithTimeout();
+    return pending;
   };
 }
 

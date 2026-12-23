@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
 import { AppError } from '../../shared/errors.js';
-import { createAccountAgeLookup, deliverGift, isAccountEligible } from './gift.js';
+import { createAccountAgeLookup, createSingleAgeLookup, deliverGift, isAccountEligible } from './gift.js';
 import { isMediaOwned, mediaBaseUrl, parseMediaContentType, uploadMedia, VIDEO_MAX_BYTES } from './media.js';
 import { resolveUsers } from './recipients.js';
 import { PublishAnnouncementSchema } from './schemas.js';
@@ -40,6 +40,50 @@ describe('谁能领', () => {
     });
     await lookup('a');
     assert.equal((await lookup('a'))?.toISOString(), '2026-12-01T00:00:00.000Z');
+    assert.equal(calls, 1);
+  });
+
+  it('一次请求内的查询：第一次用到时才查', async () => {
+    let calls = 0;
+    const lookupOnce = createSingleAgeLookup(() => {
+      calls += 1;
+      return Promise.resolve(publishedAt);
+    }, 'a', 1_000);
+    assert.equal(calls, 0);
+    assert.equal(await lookupOnce(), publishedAt);
+    assert.equal(calls, 1);
+  });
+
+  it('一次请求内的查询：出错后不再重查，每次都抛错', async () => {
+    let calls = 0;
+    const lookupOnce = createSingleAgeLookup(() => {
+      calls += 1;
+      return Promise.reject(new Error('down'));
+    }, 'a', 1_000);
+    await assert.rejects(lookupOnce(), /down/);
+    await assert.rejects(lookupOnce(), /down/);
+    assert.equal(calls, 1);
+  });
+
+  it('一次请求内的查询：没有注册时间也只查一次', async () => {
+    let calls = 0;
+    const lookupOnce = createSingleAgeLookup(() => {
+      calls += 1;
+      return Promise.resolve(null);
+    }, 'a', 1_000);
+    assert.equal(await lookupOnce(), null);
+    assert.equal(await lookupOnce(), null);
+    assert.equal(calls, 1);
+  });
+
+  it('一次请求内的查询：一直没结果时按时放弃，之后不再重查', async () => {
+    let calls = 0;
+    const lookupOnce = createSingleAgeLookup(() => {
+      calls += 1;
+      return new Promise<Date | null>(() => {});
+    }, 'a', 10);
+    await assert.rejects(lookupOnce(), /超时/);
+    await assert.rejects(lookupOnce(), /超时/);
     assert.equal(calls, 1);
   });
 });
