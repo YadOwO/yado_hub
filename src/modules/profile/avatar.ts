@@ -25,6 +25,7 @@ import {
   payloadTooLarge,
   profileUpdateFailed,
 } from '../../shared/errors.js';
+import { isJpeg } from '../../shared/image.js';
 import type { ILogtoManagementClient } from '../../shared/logto-management.js';
 import {
   deleteObjectsWithPrefix,
@@ -79,9 +80,6 @@ export const AVATAR_CLEANUP_TOTAL_TIMEOUT_MS = 8_000;
  */
 const AVATAR_USER_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
 
-/** JPEG 文件开头的三个字节（SOI 标记加下一个标记的 0xFF） */
-const JPEG_MAGIC = [0xff, 0xd8, 0xff] as const;
-
 /** 判断用户 ID 能不能用作头像路径的一段 */
 export function isValidAvatarUserId(userId: string): boolean {
   return AVATAR_USER_ID_PATTERN.test(userId);
@@ -95,11 +93,6 @@ export function avatarUserFolder(storage: Pick<IAvatarStorageConfig, 'env'>, pro
 /** 按配置选阿里云 OSS 或腾讯云 COS */
 export function avatarObjectStore(storage: IAvatarStorageConfig): IObjectStore {
   return openObjectStore(storage);
-}
-
-/** 判断文件内容是不是 JPEG（只看开头的标记，图片能不能解码交给审核服务和 App） */
-export function isJpeg(bytes: Uint8Array): boolean {
-  return JPEG_MAGIC.every((byte, index) => bytes[index] === byte);
 }
 
 /** 换头像用到的外部能力，由调用方接上配置、Logto、审核服务与数据库 */

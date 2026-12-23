@@ -22,6 +22,7 @@ import {
   announcementUnavailable,
   badRequest,
   errorName,
+  giftClaimFailed,
   notFound,
   serviceNotConfigured,
 } from '../../shared/errors.js';
@@ -197,7 +198,7 @@ export async function recordUserEvent(
  *
  * 入账成功但记领取时刻失败时，用户再点一次即可，yado_ai 不会重复入账。已经领过的随时可以重放，返回当时的结果。
  *
- * @throws 404 没有这条；409 ANNOUNCEMENT_UNAVAILABLE 已结束、已停用、没有礼物或他不能领；502 GIFT_CLAIM_FAILED 可重试
+ * @throws 403 ACCOUNT_DELETED 与注销同时发生；404 没有这条；409 ANNOUNCEMENT_UNAVAILABLE 已结束、已停用、没有礼物或他不能领；502 GIFT_CLAIM_FAILED 可重试
  */
 export async function claimAnnouncementGift(
   userId: string,
@@ -221,7 +222,14 @@ export async function claimAnnouncementGift(
     .limit(1);
   if ((receipts[0]?.claimedAt ?? null) === null) {
     const isOver = row.stoppedAt !== null || (row.endsAt !== null && row.endsAt <= new Date());
-    if (isOver || !(await isAccountEligible(gift, row.createdAt, userId, lookupCreatedAt))) {
+    if (isOver) {
+      throw announcementUnavailable();
+    }
+    // 只有查 Logto 注册时间会失败；App 只需要知道没领到、可以重试，所以换成接口约定的错误码
+    const isEligible = await isAccountEligible(gift, row.createdAt, userId, lookupCreatedAt).catch(() => {
+      throw giftClaimFailed();
+    });
+    if (!isEligible) {
       throw announcementUnavailable();
     }
   }

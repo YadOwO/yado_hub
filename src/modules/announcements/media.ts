@@ -8,6 +8,7 @@ import { randomUUID } from 'node:crypto';
 import type { IAvatarStorageConfig } from '../../config/avatar-storage.js';
 import type { ProductCode } from '../../config/products.js';
 import { badRequest, errorName, mediaUploadFailed, payloadTooLarge } from '../../shared/errors.js';
+import { isJpeg } from '../../shared/image.js';
 import type { IObjectStore } from '../../shared/object-storage.js';
 import type { AnnouncementContent } from './schemas.js';
 
@@ -31,7 +32,7 @@ const MEDIA_RULES: Record<MediaContentType, { extension: string; maxBytes: numbe
   // MP4 第 5～8 个字节是 ftyp
   'video/mp4': { extension: 'mp4', maxBytes: VIDEO_MAX_BYTES, matches: (bytes) => hasBytes(bytes, 4, [0x66, 0x74, 0x79, 0x70]) },
   'image/png': { extension: 'png', maxBytes: IMAGE_MAX_BYTES, matches: (bytes) => hasBytes(bytes, 0, [0x89, 0x50, 0x4e, 0x47]) },
-  'image/jpeg': { extension: 'jpg', maxBytes: IMAGE_MAX_BYTES, matches: (bytes) => hasBytes(bytes, 0, [0xff, 0xd8, 0xff]) },
+  'image/jpeg': { extension: 'jpg', maxBytes: IMAGE_MAX_BYTES, matches: isJpeg },
 };
 
 /** 从 offset 起的字节是不是 expected */
