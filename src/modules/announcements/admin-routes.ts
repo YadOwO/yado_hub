@@ -7,6 +7,7 @@ import { createRoute, z } from '@hono/zod-openapi';
 import { bodyLimit } from 'hono/body-limit';
 
 import { env } from '../../config/env.js';
+import { PRODUCT_CODES } from '../../config/products.js';
 import { requireAdmin } from '../../middleware/admin.js';
 import { requireAuth } from '../../middleware/auth.js';
 import { badRequest, payloadTooLarge, serviceNotConfigured } from '../../shared/errors.js';
@@ -17,7 +18,6 @@ import { MAX_RESOLVE_ENTRIES, resolveUsers } from './recipients.js';
 import {
   AdminAnnouncementSchema,
   AnnouncementParamsSchema,
-  AnnouncementProductParamsSchema,
   AnnouncementReceiptSchema,
   PublishAnnouncementSchema,
 } from './schemas.js';
@@ -42,6 +42,9 @@ const logto = env.logtoManagement === null ? null : createLogtoManagementClient(
 /** 路径里只有公告 ID */
 const IdParamsSchema = AnnouncementParamsSchema.pick({ id: true });
 
+/** 查询参数里的产品代号；路径参数的 schema 标了 in: path，不能直接拿来用 */
+const ProductQuerySchema = z.enum(PRODUCT_CODES).openapi({ param: { name: 'product', in: 'query' }, description: '产品代号' });
+
 /** 翻页参数 */
 const PageQuerySchema = z.object({
   before: z.coerce.number().int().positive().optional().openapi({ description: '上一页的 nextBefore' }),
@@ -59,7 +62,7 @@ app.openapi(
     summary: '公告列表',
     middleware: [requireAuth, requireAdmin] as const,
     security: [{ Bearer: [] }],
-    request: { query: PageQuerySchema.extend({ product: AnnouncementProductParamsSchema.shape.product }) },
+    request: { query: PageQuerySchema.extend({ product: ProductQuerySchema }) },
     responses: {
       200: {
         description: '新的在前，带统计',
@@ -116,7 +119,7 @@ app.openapi(
       }),
     ] as const,
     security: [{ Bearer: [] }],
-    request: { query: z.object({ product: AnnouncementProductParamsSchema.shape.product }) },
+    request: { query: z.object({ product: ProductQuerySchema }) },
     responses: {
       200: { description: '已存好', content: { 'application/json': { schema: z.object({ url: z.url() }).openapi('AnnouncementMedia') } } },
       400: jsonError('类型不支持，或文件内容和类型对不上'),
