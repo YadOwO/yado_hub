@@ -223,7 +223,7 @@ SELECT user_id, deleted_at FROM yado_hub.deleted_users WHERE completed_at IS NUL
   ```
 - `LOGTO_M2M_APP_ID`、`LOGTO_M2M_APP_SECRET`：Logto 机器对机器应用，分配带 Logto Management API「all」权限的角色；
   删除 Logto 用户、验证身份（校验密码、取主邮箱、发送与校验验证码）都用它。
-- `LOGTO_APP_IDS`：芽豆各 App 在 Logto 的原生应用 ID，逗号分隔（dev 是 `7snnjg90shlsuamug4zez`，线上是 `rgne9x102v0qrifpqakl6`）。
+- `LOGTO_APP_IDS`：芽豆各 App 在 Logto 的原生应用 ID，逗号分隔（dev：yadoA `7snnjg90shlsuamug4zez`、yadoI `v0fgtp0608q355dfkl5yd`；线上两台相同：yadoA `rgne9x102v0qrifpqakl6`、yadoI `7wwxdq9971l94vr67yw3g`）。新 App 接入账号时要加上，漏了那个 App 就注销不了。
   用重新登录验证身份时 ID token 的 `aud` 必须是其中之一；留空时这种方式返回 503，只用 Apple 登录的账号就无法注销。
 - 发验证码走 Logto Management API 的 `/api/verification-codes`，要求 Logto 的邮件连接器配了 Generic 模板；上线时要发一次验证码确认能收到。
 - 真实用户缺 Logto 凭证或一个下游都没配时注销返回 503，什么都不动；格式错误或服务与凭证对不上时服务启动失败。
