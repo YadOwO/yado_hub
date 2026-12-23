@@ -56,7 +56,7 @@ const ActionSchema = z.discriminatedUnion('kind', [
 const GiftSchema = z.object({
   points: z.number().int().min(0).max(GIFT_MAX_POINTS).openapi({ description: '送的点数，不送为 0' }),
   pointsValidDays: z.number().int().min(1).max(GIFT_MAX_DAYS).openapi({ description: '点数从领取时起有效几天' }),
-  membershipDays: z.number().int().min(0).max(GIFT_MAX_DAYS).openapi({ description: '送的会员天数，不送为 0' }),
+  membershipDays: z.number().int().min(0).max(GIFT_MAX_DAYS).openapi({ description: '送的会员天数，不送为 0；和买的会员一样带每月点数' }),
   allowsNewAccounts: z.boolean().openapi({ description: '发布之后才注册的账号能不能领；不能时没登录的人也看不到这条' }),
 });
 
@@ -183,10 +183,14 @@ export type AnnouncementEvent = z.infer<typeof AnnouncementEventSchema>;
 /** 领礼物的结果；重复领时是当时的结果 */
 export const GiftClaimResultSchema = z
   .object({
-    points: z.number().int().nonnegative().openapi({ description: '到账的点数' }),
+    points: z.number().int().nonnegative().openapi({ description: '单独送的点数，不含会员带的' }),
     pointsExpiresAt: z.iso.datetime().nullable(),
     membershipDays: z.number().int().nonnegative().openapi({ description: '送的会员天数' }),
-    membershipExpiresAt: z.iso.datetime().nullable().openapi({ description: '送的会员到什么时候' }),
+    membershipPoints: z.number().int().nonnegative().openapi({ description: '会员带的、这次到账的点数；没送会员时为 0' }),
+    membershipPointsExpiresAt: z.iso.datetime().nullable().openapi({ description: '会员带的点数的过期时刻；没有时为 null' }),
+    membershipExpiresAt: z.iso.datetime().nullable().openapi({
+      description: '送的会员到什么时候；没送会员、或领的人有订阅天数先存着时为 null',
+    }),
     balance: z.number().int().openapi({ description: '此刻的点数余额' }),
   })
   .openapi('GiftClaimResult');

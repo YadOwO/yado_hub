@@ -23,7 +23,7 @@ const pointsService = createServer((request, response) => {
   request.on('end', () => {
     gifts.push({ url: request.url ?? '', body: JSON.parse(raw) });
     response.setHeader('Content-Type', 'application/json');
-    response.end(JSON.stringify({ isDuplicate: false, points: 60, pointsExpiresAt: null, membershipDays: 0, membershipExpiresAt: null, balance: 160 }));
+    response.end(JSON.stringify({ isDuplicate: false, points: 60, pointsExpiresAt: null, membershipDays: 0, membershipPoints: 0, membershipPointsExpiresAt: null, membershipExpiresAt: null, balance: 160 }));
   });
 });
 await new Promise<void>((resolve) => pointsService.listen(0, '127.0.0.1', resolve));

@@ -45,7 +45,7 @@ describe('谁能领', () => {
 });
 
 describe('让点数服务入账', () => {
-  const result = { isDuplicate: false, points: 60, pointsExpiresAt: '2027-02-01T00:00:00.000Z', membershipDays: 0, membershipExpiresAt: null, balance: 160 };
+  const result = { isDuplicate: false, points: 60, pointsExpiresAt: '2027-02-01T00:00:00.000Z', membershipDays: 0, membershipPoints: 0, membershipPointsExpiresAt: null, membershipExpiresAt: null, balance: 160 };
 
   it('带上公告 ID 和数量，返回结果里不含内部字段', async () => {
     let sent: unknown;
