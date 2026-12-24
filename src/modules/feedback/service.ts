@@ -14,6 +14,7 @@ import { db, type DbTransaction } from '../../db/index.js';
 import {
   feedbackAnonymizedTickets,
   feedbackConversations,
+  feedbackImages,
   feedbackMessages,
   feedbackTickets,
   type FeedbackConversationRow,
@@ -27,28 +28,21 @@ import {
 import { isUserDeleted } from '../../shared/deleted-users.js';
 import { accountDeleted, messageIdConflict, notFound, ticketNotLatest } from '../../shared/errors.js';
 import { type IPage, toPage } from '../../shared/pagination.js';
-import { lockUserScope } from '../../shared/user-lock.js';
 import { deleteUserFeedback, type IUserFeedbackDeletionOps } from './account-deletion.js';
-
-/**
- * 取该用户的事务级 advisory lock，把同一用户的发消息与注销串行起来；事务结束时自动释放。
- *
- * 只有这两条路径取这把锁，而且都在锁对话行之前取；管理员回复、改状态不取它，所以不会死锁。
- */
-async function lockUserFeedback(tx: DbTransaction, userId: string): Promise<void> {
-  await lockUserScope(tx, 'feedback_user', userId);
-}
+import { attachImages, type IMessageWithImages, loadImages, lockUserFeedback } from './images.js';
 
 /** 写入一条消息所需的内容 */
 export interface INewMessage {
   /** 客户端生成的消息 ID */
   id: string;
-  /** 已去掉首尾空白的正文 */
+  /** 已去掉首尾空白的正文；只发图片时是空串 */
   content: string;
   /** 用户消息附带的设备信息；管理员消息为 null */
   clientInfo: IFeedbackClientInfo | null;
   /** 用户勾选后附带的 MetricKit 诊断；没有附带或管理员消息为 null */
   diagnostics: IFeedbackDiagnostic[] | null;
+  /** 已经传好的图片 ID（小写），按显示顺序；管理员消息为空数组 */
+  imageIds: readonly string[];
 }
 
 /** 管理端反馈单列表的筛选条件 */
@@ -93,7 +87,7 @@ async function listConversationMessages(
   conversationId: string,
   before: number | undefined,
   limit: number,
-): Promise<IPage<FeedbackMessageRow>> {
+): Promise<IPage<IMessageWithImages>> {
   const rows = await db
     .select()
     .from(feedbackMessages)
@@ -105,7 +99,8 @@ async function listConversationMessages(
     )
     .orderBy(desc(feedbackMessages.seq))
     .limit(limit + 1);
-  return toPage(rows, limit, (row) => row.seq);
+  const page = toPage(rows, limit, (row) => row.seq);
+  return { items: await loadImages(db, page.items), nextBefore: page.nextBefore };
 }
 
 /** 统计对话中序号大于已读位置的管理员消息 */
@@ -159,19 +154,19 @@ async function resolveTicketId(tx: DbTransaction, conversationId: string, sender
 /**
  * 在已锁住的对话中追加一条消息，并更新所属反馈单的最新消息。
  *
- * 同一 ID 重发时返回已有消息，不重复写入；ID 已被其他对话或另一发送方使用时返回 409。
+ * 同一 ID 重发时返回已有消息（isNew 为 false），不重复写入；ID 已被其他对话或另一发送方使用时返回 409。
  */
 async function appendMessage(
   tx: DbTransaction,
   conversationId: string,
   sender: FeedbackSender,
   message: INewMessage,
-): Promise<FeedbackMessageRow> {
+): Promise<{ message: FeedbackMessageRow; isNew: boolean }> {
   const messageId = message.id.toLowerCase();
   const [existing] = await tx.select().from(feedbackMessages).where(eq(feedbackMessages.id, messageId)).limit(1);
   if (existing !== undefined) {
     if (existing.conversationId === conversationId && existing.sender === sender) {
-      return existing;
+      return { message: existing, isNew: false };
     }
     throw messageIdConflict();
   }
@@ -199,7 +194,7 @@ async function appendMessage(
     .update(feedbackTickets)
     .set({ lastMessageSeq: inserted.seq, lastMessageAt: inserted.createdAt })
     .where(eq(feedbackTickets.id, ticketId));
-  return inserted;
+  return { message: inserted, isNew: true };
 }
 
 // ---------------------------------------------------------------------------
@@ -212,7 +207,7 @@ export async function listUserMessages(
   userId: string,
   before: number | undefined,
   limit: number,
-): Promise<IPage<FeedbackMessageRow>> {
+): Promise<IPage<IMessageWithImages>> {
   const conversation = await findUserConversation(product, userId);
   if (conversation === undefined) {
     return { items: [], nextBefore: null };
@@ -225,7 +220,7 @@ export async function sendUserMessage(
   product: ProductCode,
   userId: string,
   message: INewMessage,
-): Promise<FeedbackMessageRow> {
+): Promise<IMessageWithImages> {
   return db.transaction(async (tx) => {
     await lockUserFeedback(tx, userId);
     // 鉴权通过后用户才发起注销时，鉴权拦不住这条请求；取到锁后再查一次注销名单，避免注销删完又重建对话
@@ -244,7 +239,16 @@ export async function sendUserMessage(
     if (conversation === undefined) {
       throw new Error('创建反馈对话后未查到');
     }
-    return appendMessage(tx, conversation.id, 'user', message);
+    const { message: saved, isNew } = await appendMessage(tx, conversation.id, 'user', message);
+    // 重发时图片已经挂在这条消息上了
+    if (isNew) {
+      await attachImages(tx, saved.id, { product, userId }, message.imageIds);
+    }
+    const [result] = await loadImages(tx, [saved]);
+    if (result === undefined) {
+      throw new Error('保存消息后未返回结果');
+    }
+    return result;
   });
 }
 
@@ -338,7 +342,7 @@ export async function listAdminMessages(
   conversationId: string,
   before: number | undefined,
   limit: number,
-): Promise<IPage<FeedbackMessageRow>> {
+): Promise<IPage<IMessageWithImages>> {
   const exists = await db.$count(feedbackConversations, eq(feedbackConversations.id, conversationId));
   if (exists === 0) {
     throw notFound('对话不存在');
@@ -347,7 +351,7 @@ export async function listAdminMessages(
 }
 
 /** 管理员回复，归入对话最新一单，不改变状态 */
-export async function sendAdminMessage(conversationId: string, message: INewMessage): Promise<FeedbackMessageRow> {
+export async function sendAdminMessage(conversationId: string, message: INewMessage): Promise<IMessageWithImages> {
   return db.transaction(async (tx) => {
     const [conversation] = await tx
       .select({ id: feedbackConversations.id })
@@ -357,7 +361,8 @@ export async function sendAdminMessage(conversationId: string, message: INewMess
     if (conversation === undefined) {
       throw notFound('对话不存在');
     }
-    return appendMessage(tx, conversation.id, 'admin', message);
+    const { message: saved } = await appendMessage(tx, conversation.id, 'admin', message);
+    return { ...saved, images: [] };
   });
 }
 
@@ -417,7 +422,7 @@ export async function countPendingTickets(): Promise<number> {
 
 /**
  * 删除用户在所有产品下的反馈：先把反馈单匿名后存进 feedback_anonymized_tickets，
- * 再按 消息 → 反馈单 → 对话 的外键顺序删除。整个过程在一个事务里，任何一步失败都整体回滚。
+ * 再按 图片 → 消息 → 反馈单 → 对话 的外键顺序删除。整个过程在一个事务里，任何一步失败都整体回滚。
  *
  * 对话按 id 排序后加锁，和发消息、管理员回复、改状态的「先锁对话行」串行，避免死锁。
  *
@@ -451,6 +456,9 @@ export async function deleteUserFeedbackData(userId: string): Promise<number> {
           .where(inArray(feedbackTickets.conversationId, conversationIds)),
       saveAnonymizedTickets: async (rows) => {
         await tx.insert(feedbackAnonymizedTickets).values(rows);
+      },
+      deleteImages: async (id) => {
+        await tx.delete(feedbackImages).where(eq(feedbackImages.userId, id));
       },
       deleteConversations: async (conversationIds) => {
         await tx.delete(feedbackMessages).where(inArray(feedbackMessages.conversationId, conversationIds));

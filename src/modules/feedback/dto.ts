@@ -3,7 +3,8 @@
  */
 import type { z } from '@hono/zod-openapi';
 
-import type { FeedbackMessageRow, FeedbackTicketRow } from '../../db/schema.js';
+import type { FeedbackTicketRow } from '../../db/schema.js';
+import type { IFeedbackImageInfo, IMessageWithImages } from './images.js';
 import {
   MESSAGE_PREVIEW_LENGTH,
   type AdminMessageSchema,
@@ -20,19 +21,34 @@ type AdminMessageDTO = z.infer<typeof AdminMessageSchema>;
 /** 反馈单 */
 type FeedbackTicketDTO = z.infer<typeof FeedbackTicketSchema>;
 
+/** 只发了图片的消息在 content 里写什么：旧版 App 和列表摘要不认识图片，至少看得出发了图 */
+export const IMAGE_ONLY_CONTENT = '[图片]';
+
+/** 对外的正文：没写字时换成占位 */
+export function displayContent(content: string): string {
+  return content === '' ? IMAGE_ONLY_CONTENT : content;
+}
+
+/** 消息里的一张图片 */
+function toImageDTO(image: IFeedbackImageInfo): FeedbackMessageDTO['images'][number] {
+  return { id: image.id, width: image.width, height: image.height, isExpired: image.isExpired };
+}
+
 /** 用户端看到的消息：不含所属反馈单与设备信息 */
-export function toUserMessageDTO(row: FeedbackMessageRow): FeedbackMessageDTO {
+export function toUserMessageDTO(row: IMessageWithImages): FeedbackMessageDTO {
   return {
     id: row.id,
     seq: row.seq,
     sender: row.sender,
-    content: row.content,
+    content: displayContent(row.content),
+    hasText: row.content !== '',
+    images: row.images.map(toImageDTO),
     createdAt: row.createdAt.toISOString(),
   };
 }
 
 /** 管理端看到的消息：带所属反馈单与用户设备信息 */
-export function toAdminMessageDTO(row: FeedbackMessageRow): AdminMessageDTO {
+export function toAdminMessageDTO(row: IMessageWithImages): AdminMessageDTO {
   return {
     ...toUserMessageDTO(row),
     ticketId: row.ticketId,

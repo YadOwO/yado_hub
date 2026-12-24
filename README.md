@@ -75,6 +75,7 @@ src/
     └── feedback/               意见反馈
         ├── schemas.ts          请求与响应契约
         ├── service.ts          对话、反馈单、消息的读写与规则
+        ├── images.ts           图片的上传、随消息发出、读取与定时清理
         ├── dto.ts              数据库行转响应
         ├── routes.ts           用户端：/v1/feedback/{product}/...
         └── admin-routes.ts     管理端：/v1/admin/feedback/...
@@ -115,6 +116,8 @@ pnpm run dev
 | --- | --- | --- |
 | GET | `/v1/feedback/{product}/messages?before=&limit=` | 拉消息，序号倒序 |
 | POST | `/v1/feedback/{product}/messages` | 发消息，同一 `id` 重发幂等 |
+| PUT | `/v1/feedback/{product}/images/{id}` | 传一张反馈图片：请求体是 JPEG 原始字节（≤1 MiB），传完发消息时在 `imageIds` 里带上，每条最多 4 张 |
+| GET | `/v1/feedback/{product}/images/{id}` | 读自己发的图片，返回 JPEG |
 | POST | `/v1/feedback/{product}/read` | 标记已读到 `seq` |
 | GET | `/v1/feedback/{product}/unread` | 未读条数 |
 | GET | `/v1/account/summary` | 注销前各产品的数据量汇总（并行调各下游，某个失败只标那一项），见下文「注销账号」 |
@@ -140,6 +143,7 @@ pnpm run dev
 | GET | `/v1/admin/feedback/conversations/{id}` | 对话与全部反馈单 |
 | GET | `/v1/admin/feedback/conversations/{id}/messages?before=&limit=` | 对话消息 |
 | POST | `/v1/admin/feedback/conversations/{id}/messages` | 回复 |
+| GET | `/v1/admin/feedback/images/{id}` | 读用户发来的图片，返回 JPEG |
 | POST | `/v1/admin/feedback/tickets/{id}/status` | 改状态 |
 | GET | `/v1/admin/agents/overview?tz=&date=` | 机器、实例、待办、某天（默认今天）的汇总 |
 | GET | `/v1/admin/agents/runs?flow=&instance=&status=&before=&limit=` | 运行列表，可按流程类型、实例、状态筛 |

@@ -14,6 +14,7 @@ import {
   bigint,
   boolean,
   check,
+  customType,
   date,
   index,
   integer,
@@ -25,6 +26,11 @@ import {
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
+
+/** 二进制列（bytea）；drizzle 没有内置，postgres.js 读出来就是 Buffer */
+const bytea = customType<{ data: Uint8Array; driverData: Uint8Array }>({
+  dataType: () => 'bytea',
+});
 
 /** 本服务独占的 Postgres schema 名 */
 export const DB_SCHEMA_NAME = 'yado_hub';
@@ -164,6 +170,42 @@ export const feedbackMessages = yadoHubSchema.table(
     // 按对话分页拉消息、统计未读
     index('feedback_messages_conversation_seq_idx').on(table.conversationId, table.seq),
     check('feedback_messages_sender_check', sql`${table.sender} in ('user', 'admin')`),
+  ],
+);
+
+/**
+ * 反馈图片：用户随消息发来的截图，JPEG 原始字节直接存库，不放对象存储。
+ *
+ * 截图里常有余额和流水，而头像用的桶是公开读的；存库就没有图片地址，只能登录后经接口取，注销时和文字在同一个事务里删。
+ * 先上传、后发消息：message_id 为空表示传了还没发出去。清理规则见 modules/feedback/images.ts。
+ */
+export const feedbackImages = yadoHubSchema.table(
+  'feedback_images',
+  {
+    /** 客户端生成的图片 ID，重传时沿用 */
+    id: uuid('id').primaryKey(),
+    /** 产品代号，合法值见 config/products.ts */
+    product: text('product').notNull(),
+    /** 上传的用户，取 Logto JWT 的 sub */
+    userId: text('user_id').notNull(),
+    /** 所属消息；还没随消息发出时为空 */
+    messageId: uuid('message_id').references(() => feedbackMessages.id),
+    /** 在消息里的顺序，从 0 开始 */
+    position: integer('position').notNull().default(0),
+    /** 像素宽，界面据此先占好位置 */
+    width: integer('width').notNull(),
+    /** 像素高 */
+    height: integer('height').notNull(),
+    /** JPEG 原始字节；过了保存期清空，只留这一行，界面显示「图片已过期」 */
+    data: bytea('data'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index('feedback_images_message_idx').on(table.messageId, table.position),
+    // 注销时按用户删
+    index('feedback_images_user_idx').on(table.userId),
+    // 定时清理按时间找
+    index('feedback_images_created_idx').on(table.createdAt),
   ],
 );
 
@@ -329,6 +371,9 @@ export type FeedbackTicketRow = typeof feedbackTickets.$inferSelect;
 
 /** 消息行 */
 export type FeedbackMessageRow = typeof feedbackMessages.$inferSelect;
+
+/** 反馈图片行 */
+export type FeedbackImageRow = typeof feedbackImages.$inferSelect;
 
 /** 注销后保留的匿名反馈单统计行 */
 export type FeedbackAnonymizedTicketRow = typeof feedbackAnonymizedTickets.$inferSelect;

@@ -32,6 +32,8 @@ class FakeFeedbackStore implements IUserFeedbackDeletionOps {
   conversationsSnapshot: IFakeConversation[] = [];
   tickets: IDeletableTicket[] = [];
   messages: IFakeMessage[] = [];
+  /** 每张图片是谁传的 */
+  imageOwners: string[] = [];
   /** 保存下来的匿名反馈单 */
   anonymized: IAnonymizedTicket[] = [];
   /** 各动作的调用顺序 */
@@ -54,6 +56,12 @@ class FakeFeedbackStore implements IUserFeedbackDeletionOps {
   saveAnonymizedTickets(rows: IAnonymizedTicket[]): Promise<void> {
     this.log.push('saveAnonymizedTickets');
     this.anonymized.push(...rows);
+    return Promise.resolve();
+  }
+
+  deleteImages(userId: string): Promise<void> {
+    this.log.push('deleteImages');
+    this.imageOwners = this.imageOwners.filter((owner) => owner !== userId);
     return Promise.resolve();
   }
 
@@ -163,16 +171,18 @@ describe('deleteUserFeedback', () => {
     const store = seedStore();
     await deleteUserFeedback('user-a', store);
 
-    assert.deepEqual(store.log, ['lock', 'listTickets', 'saveAnonymizedTickets', 'deleteConversations']);
+    assert.deepEqual(store.log, ['lock', 'deleteImages', 'listTickets', 'saveAnonymizedTickets', 'deleteConversations']);
     assert.deepEqual(store.deletedIds, [['c-a-yadoa', 'c-a-yadoi']]);
   });
 
-  it('没有反馈数据的用户返回 0，只调用锁对话', async () => {
+  it('没有反馈数据的用户返回 0，只锁对话、删传了没发出去的图片', async () => {
     const store = seedStore();
+    store.imageOwners = ['user-none', 'user-a'];
     const count = await deleteUserFeedback('user-none', store);
 
     assert.equal(count, 0);
-    assert.deepEqual(store.log, ['lock']);
+    assert.deepEqual(store.log, ['lock', 'deleteImages']);
+    assert.deepEqual(store.imageOwners, ['user-a']);
     assert.equal(store.conversations.length, 3);
   });
 
@@ -189,7 +199,7 @@ describe('deleteUserFeedback', () => {
     const count = await deleteUserFeedback('user-a', store);
 
     assert.equal(count, 1);
-    assert.deepEqual(store.log, ['lock', 'listTickets', 'deleteConversations']);
+    assert.deepEqual(store.log, ['lock', 'deleteImages', 'listTickets', 'deleteConversations']);
   });
 });
 

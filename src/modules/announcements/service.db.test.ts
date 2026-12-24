@@ -36,8 +36,8 @@ process.env.LOGTO_AUDIENCE = 'https://api.yado1225.top/hub';
 process.env.ACCOUNT_DELETION_SERVICES = `yado-ai=http://127.0.0.1:${port}`;
 process.env.ACCOUNT_DELETION_TOKENS = `yado-ai:${'x'.repeat(32)}`;
 
-const { migrate } = await import('drizzle-orm/postgres-js/migrator');
 const { db, closeDb } = await import('../../db/index.js');
+const { migrateTestDatabase } = await import('../../db/test-migrate.js');
 const { AppError } = await import('../../shared/errors.js');
 const { markUserDeleted } = await import('../../shared/deleted-users.js');
 const { default: app } = await import('../../app.js');
@@ -71,7 +71,7 @@ after(async () => {
 
 describe('公告（连数据库）', { skip: shouldSkip ? '没设 TEST_DATABASE_URL' : false }, () => {
   before(async () => {
-    await migrate(db, { migrationsFolder: 'drizzle', migrationsSchema: 'yado_hub', migrationsTable: '__drizzle_migrations' });
+    await migrateTestDatabase();
   });
 
   it('点名发送：只有名单里的人看得到，没登录的看不到；停用后都看不到', async () => {

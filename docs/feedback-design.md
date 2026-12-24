@@ -28,7 +28,7 @@ App 登录时要多申请这个 resource。App 未上线，不处理已登录设
 2. yadoA 用户端：「我的」入口与未读数、聊天页（纯文字）。
 3. 管理端：放在统一管理端 yado_console（网页），不做在 App 里。反馈单列表（待处理 / 已处理 / 全部，按产品筛选）、详情（回复、改状态）。
 
-不做：图片、任何推送、服务端自动回复、处理记录日志、标签分类、展示用户昵称。
+不做：图片（2026-12-24 已加，见下文「图片」）、任何推送、服务端自动回复、处理记录日志、标签分类、展示用户昵称。
 
 ## 反馈单规则
 
@@ -70,9 +70,32 @@ App 登录时要多申请这个 resource。App 未上线，不处理已登录设
 | id | uuid，客户端生成，重发时幂等 |
 | conversation_id / ticket_id | |
 | sender | `user` / `admin` |
-| content | 纯文本，1–1000 字 |
+| content | 纯文本，最多 1000 字；只发图片时是空串 |
 | client_info | jsonb，只有用户消息带：App 版本、系统版本、机型、语言 |
 | created_at | 服务端时间 |
+
+`feedback_images`：反馈图片，见下文「图片」。
+
+| 字段 | 说明 |
+| --- | --- |
+| id | uuid，客户端生成，重传时幂等 |
+| product / user_id | 谁在哪个产品里传的 |
+| message_id | 所属消息；传了还没发出去时为空 |
+| position | 在消息里的顺序 |
+| width / height | 像素尺寸，界面先占好位置 |
+| data | JPEG 字节；过了保存期清空 |
+| created_at | |
+
+## 图片
+
+2026-12-24 加。只有用户能发，管理员回复仍只有文字；视频和其他文件不做。
+
+- **存数据库，不放对象存储**：截图里常有余额和流水，而头像那个桶是公开读的（广州整个桶挂在 CDN 后面，美国 `prod/` 允许匿名读）。存库就没有图片地址，读图要登录，注销时和文字在同一个事务里删。
+- **先传图、再发消息**：App 逐张 `PUT`，都成功后发消息时带 `imageIds`。图片和消息的 ID 都由客户端生成，断网重试不会重复。
+- **大小**：App 先压缩（见 yadoA `FeedbackImageProcessor`），服务端单张最多 1 MiB、每条最多 4 张；每人每分钟最多传 20 张、每天 60 张。
+- **只收 JPEG**：App 重新编码过，不带拍摄地点等信息。
+- **清理**：每 6 小时一次。传了超过一天没发出去的删掉；存满 180 天的只清空字节、留下行，界面显示「图片已过期」。180 天写在隐私政策里，改的话要一起改。
+- **旧版 App**：不认识图片。只发图片的消息，`content` 返回「[图片]」、`hasText` 是 `false`，新版据此不显示这句占位。
 
 ## 接口
 
@@ -81,7 +104,9 @@ App 登录时要多申请这个 resource。App 未上线，不处理已登录设
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
 | GET | `/v1/feedback/{product}/messages?before=&limit=` | 分页拉消息，新的在前 |
-| POST | `/v1/feedback/{product}/messages` | 发消息：`id`、`content`、`clientInfo` |
+| POST | `/v1/feedback/{product}/messages` | 发消息：`id`、`content`、`clientInfo`、`imageIds` |
+| PUT | `/v1/feedback/{product}/images/{id}` | 传一张图片 |
+| GET | `/v1/feedback/{product}/images/{id}` | 读自己发的图片 |
 | POST | `/v1/feedback/{product}/read` | 标记已读到 `seq` |
 | GET | `/v1/feedback/{product}/unread` | 未读条数，给红点用 |
 
@@ -94,6 +119,7 @@ App 登录时要多申请这个 resource。App 未上线，不处理已登录设
 | GET | `/v1/admin/feedback/conversations/{id}` | 对话信息与它的全部反馈单，详情页画分隔线用 |
 | GET | `/v1/admin/feedback/conversations/{id}/messages?before=&limit=` | 拉消息，带 `ticketId` 与用户的 `clientInfo` |
 | POST | `/v1/admin/feedback/conversations/{id}/messages` | 回复，归入最新反馈单 |
+| GET | `/v1/admin/feedback/images/{id}` | 读用户发来的图片 |
 | POST | `/v1/admin/feedback/tickets/{id}/status` | 改状态：`pending` / `resolved` |
 
 限流：用户发消息每分钟 10 条、每天 100 条；其余接口与管理端不限。
@@ -110,7 +136,6 @@ App 内不做管理端，管理员在统一管理端 yado_console 处理反馈�
 
 ## 以后
 
-- 图片：复用头像的 OSS 上传。
 - APNs 推送用户。
 - 账号注销时删除该用户的对话。
 - 管理端显示用户昵称：经 Logto Management API 查询。

@@ -21,6 +21,15 @@ export const DIAGNOSTICS_MAX_COUNT = 5;
 /** callStackTree 文本的最大长度（UTF-16 长度，超长由 App 截断） */
 export const CALL_STACK_TREE_MAX_LENGTH = 128_000;
 
+/** 一条消息最多带几张图片 */
+export const IMAGES_MAX_COUNT = 4;
+
+/** 单张图片的上限：1 MiB。App 上传前会压缩，正常的截图远小于它 */
+export const IMAGE_MAX_BYTES = 1_048_576;
+
+/** 图片只接受 JPEG，App 上传前统一转成 JPEG */
+export const IMAGE_CONTENT_TYPE = 'image/jpeg';
+
 /** 产品代号 */
 const ProductSchema = z.enum(PRODUCT_CODES).openapi({ description: '产品代号', example: 'yadoa' });
 
@@ -44,10 +53,31 @@ export const ProductParamsSchema = z.object({
   product: ProductSchema.openapi({ param: { name: 'product', in: 'path' } }),
 });
 
-/** 管理端路径参数：对话或反馈单 ID */
+/** 管理端路径参数：对话、反馈单或图片 ID */
 export const IdParamsSchema = z.object({
-  id: z.uuid().openapi({ param: { name: 'id', in: 'path' }, description: '对话或反馈单 ID' }),
+  id: z.uuid().openapi({ param: { name: 'id', in: 'path' }, description: '对话、反馈单或图片 ID' }),
 });
+
+/** 客户端生成的图片 ID；统一转成小写，和库里读出来的一致 */
+const ImageIdSchema = z.uuid().toLowerCase();
+
+/** 用户端图片接口的路径参数 */
+export const ImageParamsSchema = ProductParamsSchema.extend({
+  id: ImageIdSchema.openapi({ param: { name: 'id', in: 'path' }, description: '客户端生成的图片 ID，重传时沿用' }),
+});
+
+/** 图片的字节，只用于生成文档，上传时 hub 自己读字节并校验 */
+export const ImageBytesSchema = z.string().openapi({ type: 'string', format: 'binary', description: 'JPEG 图片，1 B～1 MiB' });
+
+/** 消息里的一张图片；字节另外经图片接口取，不返回地址 */
+export const FeedbackImageSchema = z
+  .object({
+    id: z.uuid(),
+    width: z.number().int().positive().openapi({ description: '像素宽', example: 1080 }),
+    height: z.number().int().positive().openapi({ description: '像素高', example: 2346 }),
+    isExpired: z.boolean().openapi({ description: '过了保存期、图片已删除' }),
+  })
+  .openapi('FeedbackImage');
 
 /** 用户发消息时附带的设备信息 */
 export const FeedbackClientInfoSchema = z
@@ -95,13 +125,26 @@ const ClientMessageIdSchema = z.uuid().openapi({
 export const SendUserMessageSchema = z
   .object({
     id: ClientMessageIdSchema,
-    content: ContentSchema,
+    content: z.string().trim().max(MESSAGE_MAX_LENGTH).openapi({
+      description: `纯文本正文，去掉首尾空白后最多 ${MESSAGE_MAX_LENGTH} 字；带了图片时可以为空，否则至少 1 字`,
+      example: '记账页点保存没反应',
+    }),
     clientInfo: FeedbackClientInfoSchema,
     diagnostics: z
       .array(FeedbackDiagnosticSchema)
       .max(DIAGNOSTICS_MAX_COUNT)
       .optional()
       .openapi({ description: `用户勾选后附带的最近诊断，最多 ${DIAGNOSTICS_MAX_COUNT} 份；不附带时不传` }),
+    imageIds: z
+      .array(ImageIdSchema)
+      .max(IMAGES_MAX_COUNT)
+      .refine((ids) => new Set(ids).size === ids.length, '图片不能重复')
+      .optional()
+      .openapi({ description: `先经图片接口传好的图片 ID，按显示顺序，最多 ${IMAGES_MAX_COUNT} 张；没有图片时不传` }),
+  })
+  .refine((body) => body.content !== '' || (body.imageIds?.length ?? 0) > 0, {
+    message: '正文和图片至少要有一样',
+    path: ['content'],
   })
   .openapi('SendFeedbackMessage');
 
@@ -119,7 +162,9 @@ export const FeedbackMessageSchema = z
     id: z.uuid(),
     seq: SeqSchema,
     sender: SenderSchema,
-    content: z.string(),
+    content: z.string().openapi({ description: '正文；只发了图片时是给旧版 App 看的「[图片]」' }),
+    hasText: z.boolean().openapi({ description: 'false 表示只发了图片，新版 App 不显示 content' }),
+    images: z.array(FeedbackImageSchema).openapi({ description: '图片，按发送时的顺序；没有时是空数组' }),
     createdAt: z.iso.datetime().openapi({ example: '2026-10-29T02:32:00.000Z' }),
   })
   .openapi('FeedbackMessage');

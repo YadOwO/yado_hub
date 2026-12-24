@@ -1,5 +1,5 @@
 /**
- * 用户注销时删除意见反馈的流程：先把每张反馈单匿名后存下来，再删掉对话、反馈单和消息。
+ * 用户注销时删除意见反馈的流程：先把每张反馈单匿名后存下来，再删掉对话、反馈单、消息和图片。
  *
  * 匿名统计只留产品、状态和时间，不含用户 ID、对话 ID、原反馈单 ID 与任何正文、设备信息、诊断。
  * 本文件不依赖数据库（只做类型引用），方便单独测试；数据库动作由调用方通过 {@link IUserFeedbackDeletionOps} 传入。
@@ -34,6 +34,8 @@ export interface IUserFeedbackDeletionOps {
   listTickets(conversationIds: string[]): Promise<IDeletableTicket[]>;
   /** 保存匿名反馈单 */
   saveAnonymizedTickets(rows: IAnonymizedTicket[]): Promise<void>;
+  /** 删掉该用户传过的全部图片，包括传了还没发出去的；图片引用消息，要先于消息删 */
+  deleteImages(userId: string): Promise<void>;
   /** 按外键顺序删掉这些对话的消息、反馈单和对话本身 */
   deleteConversations(conversationIds: string[]): Promise<void>;
 }
@@ -66,12 +68,13 @@ export function toAnonymizedTickets(
 /**
  * 删除用户在所有产品下的意见反馈。
  *
- * 先锁对话；没有对话就直接返回 0。否则先存匿名统计再删除，任何一步失败都抛出，由调用方的事务整体回滚。
+ * 先锁对话、删图片（没发过消息的用户也可能传过图片）；没有对话就直接返回 0。否则先存匿名统计再删除，任何一步失败都抛出，由调用方的事务整体回滚。
  *
  * @returns 删除的对话数
  */
 export async function deleteUserFeedback(userId: string, ops: IUserFeedbackDeletionOps): Promise<number> {
   const conversations = await ops.lockUserConversations(userId);
+  await ops.deleteImages(userId);
   if (conversations.length === 0) {
     return 0;
   }
