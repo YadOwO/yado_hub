@@ -61,6 +61,10 @@ export const ErrorCode = {
   GiftClaimFailed: 'GIFT_CLAIM_FAILED',
   /** 公告的视频、图片没存进对象存储，可重试 */
   MediaUploadFailed: 'MEDIA_UPLOAD_FAILED',
+  /** 反馈消息里引用的图片不存在、已被清理或不是本人传的，App 应重新上传后再发 */
+  FeedbackImageMissing: 'FEEDBACK_IMAGE_MISSING',
+  /** 反馈图片的 ID 已被别人或别的产品使用 */
+  FeedbackImageIdConflict: 'FEEDBACK_IMAGE_ID_CONFLICT',
   Internal: 'INTERNAL_ERROR',
 } as const;
 
@@ -130,6 +134,14 @@ export const tooManyRequests = (message: string, details?: unknown): AppError =>
 /** 消息 ID 已被其他对话或另一发送方使用时返回 409；客户端应换一个新 ID 重发 */
 export const messageIdConflict = (): AppError =>
   new AppError(409, ErrorCode.MessageIdConflict, '消息 ID 已被使用');
+
+/** 发反馈时带的图片找不到（没传成、传了超过一天被清理、不是本人的）返回 409；App 重新上传后再发 */
+export const feedbackImageMissing = (): AppError =>
+  new AppError(409, ErrorCode.FeedbackImageMissing, '图片需要重新上传');
+
+/** 反馈图片的 ID 已被别人使用时返回 409；客户端应换一个新 ID */
+export const feedbackImageIdConflict = (): AppError =>
+  new AppError(409, ErrorCode.FeedbackImageIdConflict, '图片 ID 已被使用');
 
 /** 把旧反馈单改回待处理时返回 409 */
 export const ticketNotLatest = (): AppError =>

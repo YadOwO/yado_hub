@@ -111,6 +111,18 @@ export const feedbackMessageRateLimit = createUserRateLimit(
   env.FEEDBACK_RATE_LIMIT_PER_DAY,
 );
 
+/** 每个用户每分钟最多传几张反馈图片：一条最多 4 张，够连着发几条 */
+const FEEDBACK_IMAGE_RATE_LIMIT_PER_MINUTE = 20;
+
+/** 每个用户每天最多传几张反馈图片；图片存在数据库里，兜住一个人能写进来的量（60 MiB） */
+const FEEDBACK_IMAGE_RATE_LIMIT_PER_DAY = 60;
+
+/** 限制用户上传反馈图片的频率；和发消息各用一份额度 */
+export const feedbackImageRateLimit = createUserRateLimit(
+  FEEDBACK_IMAGE_RATE_LIMIT_PER_MINUTE,
+  FEEDBACK_IMAGE_RATE_LIMIT_PER_DAY,
+);
+
 /** 注销前验证身份：每个用户每分钟最多尝试（含发验证码）的次数，防止暴力试密码、试验证码 */
 const ACCOUNT_VERIFICATION_RATE_LIMIT_PER_MINUTE = 5;
 

@@ -9,7 +9,9 @@ import { requireAdmin } from '../../middleware/admin.js';
 import { requireAuth } from '../../middleware/auth.js';
 import { createApp, jsonError } from '../../shared/openapi.js';
 import { PageQuerySchema } from '../../shared/pagination.js';
-import { toAdminMessageDTO, toPreview, toTicketDTO } from './dto.js';
+import { displayContent, toAdminMessageDTO, toPreview, toTicketDTO } from './dto.js';
+import { imageResponse } from './image-response.js';
+import { readImage } from './images.js';
 import {
   AdminConversationSchema,
   AdminMessageListSchema,
@@ -18,6 +20,8 @@ import {
   AdminTicketListSchema,
   FeedbackTicketSchema,
   IdParamsSchema,
+  IMAGE_CONTENT_TYPE,
+  ImageBytesSchema,
   SendAdminMessageSchema,
   UpdateTicketStatusSchema,
 } from './schemas.js';
@@ -114,6 +118,25 @@ const sendMessageRoute = createRoute({
   },
 });
 
+/** 读取图片的 OpenAPI 契约 */
+const readImageRoute = createRoute({
+  method: 'get',
+  path: '/images/{id}',
+  tags: ['admin'],
+  summary: '读取反馈图片',
+  description: '用户随反馈发来的图片，返回 JPEG 原始字节。',
+  middleware: [requireAuth, requireAdmin] as const,
+  security: [{ Bearer: [] }],
+  request: { params: IdParamsSchema },
+  responses: {
+    200: { description: 'JPEG 图片', content: { [IMAGE_CONTENT_TYPE]: { schema: ImageBytesSchema } } },
+    400: jsonError('参数校验失败'),
+    401: jsonError('未通过身份校验'),
+    403: jsonError('不是管理员'),
+    404: jsonError('图片不存在，或过了保存期'),
+  },
+});
+
 /** 改状态的 OpenAPI 契约 */
 const updateStatusRoute = createRoute({
   method: 'post',
@@ -151,7 +174,7 @@ app.openapi(listTicketsRoute, async (c) => {
             ? null
             : {
                 sender: item.lastMessage.sender,
-                content: toPreview(item.lastMessage.content),
+                content: toPreview(displayContent(item.lastMessage.content)),
                 createdAt: item.lastMessage.createdAt.toISOString(),
               },
       })),
@@ -186,8 +209,13 @@ app.openapi(listMessagesRoute, async (c) => {
 app.openapi(sendMessageRoute, async (c) => {
   const { id } = c.req.valid('param');
   const body = c.req.valid('json');
-  const message = await sendAdminMessage(id, { id: body.id, content: body.content, clientInfo: null, diagnostics: null });
+  const message = await sendAdminMessage(id, { id: body.id, content: body.content, clientInfo: null, diagnostics: null, imageIds: [] });
   return c.json(toAdminMessageDTO(message), 200);
+});
+
+app.openapi(readImageRoute, async (c) => {
+  const { id } = c.req.valid('param');
+  return imageResponse(await readImage(id, null));
 });
 
 app.openapi(updateStatusRoute, async (c) => {
