@@ -196,7 +196,7 @@ agentd 用（机器凭证，不是 Logto 登录）：
 - **统计**：登录用户按人记第一次看到的时刻和最后点了什么（`announcement_receipts`），没登录的只记总数。注销时按用户删。
 - **礼物**：hub 判断能不能领，再调 yado_ai 的 `POST /internal/v1/users/{userId}/gifts` 入账（复用 `ACCOUNT_DELETION_SERVICES` 里 `yado-ai` 的地址
   和凭证），同一用户同一公告只入账一次。默认只给发布之前注册的账号，防止反复注册新账号来领。
-  送的会员和买的一样带每月点数；领的人正有订阅时天数先存着，订阅结束后接上，次数不限（规则在 yado_ai 的 `docs/ai-billing-design.md`「公告送的会员」）。
+  送的会员只有会员功能，不带每月点数，要送点数单独填；领的人正有订阅时天数先存着，订阅结束后接上，次数不限（规则在 yado_ai 的 `docs/ai-billing-design.md`「公告送的会员」）。
 - **视频和静态图**：存进头像同一个桶的 `{环境}/announcements/{产品}/`，公开读；没配头像存储时返回 503，只能发不带视频的公告。
 
 ## 注销账号
