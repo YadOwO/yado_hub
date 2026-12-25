@@ -4,6 +4,7 @@
  * 响应结构遵循平台跨服务约定：{ code, message, details? }
  */
 import type { z } from '@hono/zod-openapi';
+import { DrizzleQueryError } from 'drizzle-orm';
 import type { Context } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 
@@ -258,10 +259,32 @@ export function errorName(error: unknown): string {
 type ErrorBody = z.infer<typeof ErrorSchema>;
 
 /**
+ * 记录数据库查询失败，只写 SQL 文本（值都是 $1 这样的占位符）、错误名和错误码。
+ *
+ * 不能记录异常本身、它的 message / stack / params，以及底层错误的 message / detail / stack：
+ * 里面带着查询参数或行数据，也就是用户提交的反馈正文和整张图片。
+ */
+function logDatabaseError(err: DrizzleQueryError, c: Context): void {
+  const cause: unknown = err.cause;
+  /** Postgres 的 SQLSTATE 或连接错误码（如 ECONNREFUSED），用来判断失败原因 */
+  const code = cause instanceof Error && 'code' in cause && typeof cause.code === 'string' ? cause.code : null;
+  console.error(
+    JSON.stringify({
+      event: 'database_query_failed',
+      method: c.req.method,
+      path: c.req.path,
+      query: err.query,
+      error: errorName(cause),
+      code,
+    }),
+  );
+}
+
+/**
  * 全局错误处理。
  *
  * 未预期的异常只向客户端返回通用信息，详细堆栈仅记录在服务端日志，
- * 避免泄露内部实现细节。
+ * 避免泄露内部实现细节。数据库错误写日志时不带查询参数，因为参数里是用户提交的内容。
  */
 export function handleError(err: Error, c: Context): Response {
   if (err instanceof AppError) {
@@ -277,7 +300,11 @@ export function handleError(err: Error, c: Context): Response {
     return c.json(body, err.status);
   }
 
-  console.error('未处理的异常：', err);
+  if (err instanceof DrizzleQueryError) {
+    logDatabaseError(err, c);
+  } else {
+    console.error('未处理的异常：', err);
+  }
   const body: ErrorBody = { code: ErrorCode.Internal, message: '服务内部错误' };
   return c.json(body, 500);
 }

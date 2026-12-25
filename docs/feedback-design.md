@@ -122,7 +122,7 @@ App 登录时要多申请这个 resource。App 未上线，不处理已登录设
 | GET | `/v1/admin/feedback/images/{id}` | 读用户发来的图片 |
 | POST | `/v1/admin/feedback/tickets/{id}/status` | 改状态：`pending` / `resolved` |
 
-限流：用户发消息每分钟 10 条、每天 100 条；其余接口与管理端不限。
+限流：用户发消息每分钟 10 条、每天 100 条；传图片每分钟 20 张、每天 60 张，和发消息各用一份额度；其余接口与管理端不限。
 
 ## yadoA 客户端
 

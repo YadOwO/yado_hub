@@ -165,17 +165,19 @@ agentd 用（机器凭证，不是 Logto 登录）：
 | 400 | `IDENTITY_VERIFICATION_FAILED` | 注销前验证身份没通过，`details.reason`：`wrong_password`、`code_mismatch`、`code_invalid`、`email_unavailable`、`login_not_recent` |
 | 401 | `UNAUTHORIZED` | token 缺失或无效，或账号已注销（注销名单里的用户） |
 | 403 | `FORBIDDEN` | 不是管理员 |
-| 403 | `ACCOUNT_DELETED` | 发消息、授权数据联动、换头像或改昵称与注销同时发生、注销先完成 |
+| 403 | `ACCOUNT_DELETED` | 发消息、传反馈图片、授权数据联动、换头像或改昵称与注销同时发生、注销先完成 |
 | 403 | `ACCOUNT_VERIFICATION_REQUIRED` | 注销票据无效、已过期或不属于当前用户，App 回到验证身份这一步 |
 | 403 | `DATA_LINK_NOT_GRANTED` | 取联动汇总时用户没授权（或已取消） |
-| 404 | `NOT_FOUND` | 对话或反馈单不存在 |
+| 404 | `NOT_FOUND` | 对话或反馈单不存在；反馈图片不存在、不是本人的或过了保存期 |
 | 404 | `DATA_LINK_UNAVAILABLE` | 联动来源没打开：授权与取汇总都会返回，取消授权不会 |
 | 409 | `MESSAGE_ID_CONFLICT` | 消息 ID 已被其他对话使用，换新 ID 重发 |
+| 409 | `FEEDBACK_IMAGE_MISSING` | 发消息时带的图片没传成、传了超过一天被清理、不是本人的，或已经在别的消息里；重新上传后再发 |
+| 409 | `FEEDBACK_IMAGE_ID_CONFLICT` | 图片 ID 已被别人或别的产品使用，换新 ID 重传 |
 | 409 | `TICKET_NOT_LATEST` | 只能把最新一条反馈单改回待处理 |
-| 413 | `PAYLOAD_TOO_LARGE` | 请求体过大（反馈消息、超过 1 MiB 的头像） |
+| 413 | `PAYLOAD_TOO_LARGE` | 请求体过大（反馈消息、超过 1 MiB 的反馈图片或头像） |
 | 422 | `CONTENT_REJECTED` | 头像或昵称没通过内容审核，`details.field` 为 `avatar` 或 `name` |
 | 426 | `APP_UPGRADE_REQUIRED` | `DELETE /v1/account` 没带 `X-Account-Deletion-Ticket`（旧版 App），提示更新 |
-| 429 | `TOO_MANY_REQUESTS` | 发消息、注销前验证身份、取注销前汇总、换头像（每分钟 5 次、每天 30 次）或改昵称（每分钟 10 次、每天 50 次）超过限流，`details.rule` 为 `per_minute` 或 `per_day` |
+| 429 | `TOO_MANY_REQUESTS` | 发消息、传反馈图片（每分钟 20 次、每天 60 次）、注销前验证身份、取注销前汇总、换头像（每分钟 5 次、每天 30 次）或改昵称（每分钟 10 次、每天 50 次）超过限流，`details.rule` 为 `per_minute` 或 `per_day` |
 | 502 | `ACCOUNT_DELETION_FAILED` | 注销的某一步失败，`details.step` 是下游服务名或 `logto`；App 直接重试 |
 | 502 | `IDENTITY_VERIFICATION_UNAVAILABLE` | 注销前验证身份时调 Logto 失败（网络、超时、没预期的响应），可稍后重试 |
 | 502 | `CONTENT_MODERATION_UNAVAILABLE` | 调阿里云内容审核失败（网络、超时、返回出错），可稍后重试 |
