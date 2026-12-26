@@ -76,6 +76,7 @@ src/
         ├── schemas.ts          请求与响应契约
         ├── service.ts          对话、反馈单、消息的读写与规则
         ├── images.ts           图片的上传、随消息发出、读取与定时清理
+        ├── notify.ts           有新反馈时推到管理员手机（Bark）
         ├── dto.ts              数据库行转响应
         ├── routes.ts           用户端：/v1/feedback/{product}/...
         └── admin-routes.ts     管理端：/v1/admin/feedback/...

@@ -60,6 +60,12 @@ const envSchema = z.object({
   FEEDBACK_RATE_LIMIT_PER_MINUTE: z.coerce.number().int().positive().default(10),
   /** 每个用户每天最多发送的反馈消息数 */
   FEEDBACK_RATE_LIMIT_PER_DAY: z.coerce.number().int().positive().default(100),
+  /** 管理员手机上 Bark 的设备 Key（不带网址）：有新反馈时推一条提醒。留空时不推送 */
+  BARK_DEVICE_KEY: optionalNonEmptyString,
+  /** Bark 服务地址，留空用官方的 https://api.day.app；自建时才写 */
+  BARK_SERVER: optionalHttpUrl,
+  /** 点反馈提醒后打开的管理端网址，例如 https://console.yado1225.top/feedback?server=us；留空时只打开 Bark */
+  FEEDBACK_NOTIFY_URL: optionalHttpUrl,
 
   /**
    * 允许同步 agent 状态的机器：`机器 ID:凭证的 sha256`，逗号分隔，例如 `m5-mac:3f2a…`。
