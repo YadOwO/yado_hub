@@ -21,6 +21,8 @@ process.env.LOGTO_AUDIENCE = 'https://api.yado1225.top/hub';
 process.env.AUTH_DEV_BYPASS = 'true';
 process.env.AUTH_DEV_USER_ID = apiUserId;
 process.env.ADMIN_USER_IDS = apiUserId;
+// 置空，免得开发机 .env 里配了真实 Key 时把测试消息推到管理员手机
+process.env.BARK_DEVICE_KEY = '';
 
 const { eq } = await import('drizzle-orm');
 const { db, closeDb } = await import('../../db/index.js');
