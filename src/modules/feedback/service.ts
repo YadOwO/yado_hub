@@ -30,6 +30,7 @@ import { accountDeleted, messageIdConflict, notFound, ticketNotLatest } from '..
 import { type IPage, toPage } from '../../shared/pagination.js';
 import { deleteUserFeedback, type IUserFeedbackDeletionOps } from './account-deletion.js';
 import { attachImages, type IMessageWithImages, loadImages, lockUserFeedback } from './images.js';
+import { notifyNewFeedback, shouldNotifyFeedback } from './notify.js';
 
 /** 写入一条消息所需的内容 */
 export interface INewMessage {
@@ -197,6 +198,20 @@ async function appendMessage(
   return { message: inserted, isNew: true };
 }
 
+/** 同一对话里紧挨着这条消息的上一条；它是第一条时返回 undefined */
+async function findPreviousMessage(
+  tx: DbTransaction,
+  message: FeedbackMessageRow,
+): Promise<Pick<FeedbackMessageRow, 'sender' | 'ticketId'> | undefined> {
+  const [row] = await tx
+    .select({ sender: feedbackMessages.sender, ticketId: feedbackMessages.ticketId })
+    .from(feedbackMessages)
+    .where(and(eq(feedbackMessages.conversationId, message.conversationId), lt(feedbackMessages.seq, message.seq)))
+    .orderBy(desc(feedbackMessages.seq))
+    .limit(1);
+  return row;
+}
+
 // ---------------------------------------------------------------------------
 // 用户端
 // ---------------------------------------------------------------------------
@@ -215,13 +230,13 @@ export async function listUserMessages(
   return listConversationMessages(conversation.id, before, limit);
 }
 
-/** 用户发一条反馈消息；第一次发时创建对话 */
+/** 用户发一条反馈消息；第一次发时创建对话。存好后按需提醒管理员，提醒失败不影响用户 */
 export async function sendUserMessage(
   product: ProductCode,
   userId: string,
   message: INewMessage,
 ): Promise<IMessageWithImages> {
-  return db.transaction(async (tx) => {
+  const { result, shouldNotify } = await db.transaction(async (tx) => {
     await lockUserFeedback(tx, userId);
     // 鉴权通过后用户才发起注销时，鉴权拦不住这条请求；取到锁后再查一次注销名单，避免注销删完又重建对话
     if (await isUserDeleted(userId, tx)) {
@@ -248,8 +263,13 @@ export async function sendUserMessage(
     if (result === undefined) {
       throw new Error('保存消息后未返回结果');
     }
-    return result;
+    return { result, shouldNotify: isNew && shouldNotifyFeedback(saved, await findPreviousMessage(tx, saved)) };
   });
+  if (shouldNotify) {
+    // 事务提交后再推，也不等它：Bark 慢或挂了都不能拖住用户发消息
+    void notifyNewFeedback(product);
+  }
+  return result;
 }
 
 /**
