@@ -439,6 +439,9 @@ const CommandResultSchema = z.object({
   message: z.string(),
 });
 
+/** agentd 交回的一条指令执行结果 */
+export type AgentCommandResult = z.infer<typeof CommandResultSchema>;
+
 /** 一次最多交多少条指令结果 */
 export const MAX_COMMAND_RESULTS = 100;
 
@@ -466,6 +469,9 @@ export type AgentSyncRequest = z.infer<typeof AgentSyncRequestSchema>;
 
 /** 发给 agentd 的指令 */
 const PendingCommandSchema = z.object({ id: z.uuid(), type: z.string(), payload: z.unknown() });
+
+/** 发给 agentd 的指令：ID、类型与参数，agentd 据此执行 */
+export type PendingCommand = z.infer<typeof PendingCommandSchema>;
 
 /** 同步的响应 */
 export const AgentSyncResponseSchema = z
@@ -745,6 +751,9 @@ export const AgentDaySummarySchema = z
   })
   .openapi('AgentDaySummary');
 
+/** 某一天的汇总 */
+export type AgentDaySummary = z.infer<typeof AgentDaySummarySchema>;
+
 /** 总览 */
 export const AgentOverviewSchema = z
   .object({
@@ -842,6 +851,9 @@ export const RunListQuerySchema = z.object({
   before: PageQuerySchema.shape.before,
   limit: PageQuerySchema.shape.limit,
 });
+
+/** 运行列表的筛选与分页条件 */
+export type RunListQuery = z.infer<typeof RunListQuerySchema>;
 
 /** 运行详情：带时间线 */
 export const AgentRunDetailSchema = AgentRunSchema.extend({

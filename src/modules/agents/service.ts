@@ -29,8 +29,12 @@ import {
   AgentRunSchema,
   type AgentMachineState,
   type AgentClaimRequest,
+  type AgentCommandResult,
+  type AgentDaySummary,
   type AgentRun,
   type AgentSyncRequest,
+  type PendingCommand,
+  type RunListQuery,
 } from './schemas.js';
 import { waitForCommands, wakeWaiters } from './waiters.js';
 
@@ -98,13 +102,6 @@ async function hasPendingCommands(machineId: string): Promise<boolean> {
   return row !== undefined;
 }
 
-/** 指令的 ID、类型与参数，agentd 据此执行 */
-export interface IPendingCommand {
-  id: string;
-  type: string;
-  payload: unknown;
-}
-
 /**
  * 处理一次同步：存快照、事件、运行。
  *
@@ -115,7 +112,7 @@ export interface IPendingCommand {
 export async function applySync(
   machineId: string,
   input: AgentSyncRequest,
-): Promise<{ ackEventId: number; commands: IPendingCommand[] }> {
+): Promise<{ ackEventId: number; commands: PendingCommand[] }> {
   const now = new Date();
   lastContactAt.set(machineId, now.getTime());
   const state: AgentMachineState = {
@@ -184,7 +181,7 @@ export async function applySync(
         .where(and(eq(agentEvents.machineId, machineId), inArray(agentEvents.runId, input.discardedRunIds)));
     }
 
-    let commands: IPendingCommand[] = [];
+    let commands: PendingCommand[] = [];
     if (input.commandResults !== undefined) {
       await settleCommands(tx, machineId, input.commandResults, now);
       commands = (await takePendingCommands(tx, machineId, now)).map(toPendingCommand);
@@ -200,7 +197,7 @@ export async function applySync(
 }
 
 /** 指令转成发给 agentd 的结构 */
-function toPendingCommand(row: AgentCommandRow): IPendingCommand {
+function toPendingCommand(row: AgentCommandRow): PendingCommand {
   return { id: row.id, type: row.type, payload: row.payload };
 }
 
@@ -208,7 +205,7 @@ function toPendingCommand(row: AgentCommandRow): IPendingCommand {
 async function settleCommands(
   tx: Pick<DbTransaction, 'update'>,
   machineId: string,
-  results: { id: string; status: 'succeeded' | 'failed'; message: string }[],
+  results: AgentCommandResult[],
   now: Date,
 ): Promise<void> {
   for (const result of results) {
@@ -275,7 +272,7 @@ export async function claimCommands(
   machineId: string,
   input: AgentClaimRequest,
   signal?: AbortSignal,
-): Promise<{ commands: IPendingCommand[] }> {
+): Promise<{ commands: PendingCommand[] }> {
   lastContactAt.set(machineId, Date.now());
   const rows = await claimWithWait<AgentCommandRow>(machineId, input.waitSeconds, signal, {
     // 有结果时放进事务，结果和作废要么都生效要么都不生效；空闲的长轮询每次续期不必开事务
@@ -306,22 +303,12 @@ function dateIn(timezone: string, date: Date): string {
   );
 }
 
-/** 某一天的汇总 */
-export interface IDaySummary {
-  date: string;
-  timezone: string;
-  runs: Record<string, number>;
-  findings: { total: number; fixed: number; wontfix: number; escalated: number };
-  pushed: number;
-  noChangeChecks: number;
-}
-
 /**
  * 某个时区某一天的汇总。
  *
  * 先按 UTC 前后各放宽一天查出候选，再在内存里按时区换算日期筛选，不依赖数据库的时区设置。
  */
-export async function summarizeDay(timezone: string, date: string | undefined): Promise<IDaySummary> {
+export async function summarizeDay(timezone: string, date: string | undefined): Promise<AgentDaySummary> {
   const day = date ?? dateIn(timezone, new Date());
   const center = new Date(`${day}T12:00:00Z`);
   if (Number.isNaN(center.getTime())) {
@@ -366,19 +353,8 @@ export async function summarizeDay(timezone: string, date: string | undefined): 
   return { date: day, timezone, runs: counts, findings, pushed, noChangeChecks: noChangeRows.length };
 }
 
-/** 运行列表的筛选条件 */
-export interface IRunFilter {
-  machine?: string;
-  /** 流程类型 */
-  flow?: string;
-  instance?: string;
-  status?: string;
-  before?: number;
-  limit: number;
-}
-
 /** 运行列表，最新的在前 */
-export async function listRuns(filter: IRunFilter): Promise<IPage<AgentRunRow>> {
+export async function listRuns(filter: RunListQuery): Promise<IPage<AgentRunRow>> {
   const conditions = [];
   if (filter.machine !== undefined) {
     conditions.push(eq(agentRuns.machineId, filter.machine));

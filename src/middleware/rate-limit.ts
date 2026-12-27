@@ -36,6 +36,9 @@ const DAY_MS = 24 * 60 * MINUTE_MS;
 /** 计数表规模超过该值时清理过期条目，防止长期运行后内存无限增长 */
 const SWEEP_THRESHOLD = 10_000;
 
+/** 发消息以外的操作命中限流时，429 响应里给用户的提示 */
+const OPERATION_RATE_LIMIT_MESSAGE = '操作过于频繁，请稍后再试';
+
 /**
  * 创建一个按用户限流的中间件。每个中间件有独立的计数表，互不占用额度。
  *
@@ -177,7 +180,7 @@ const AVATAR_RATE_LIMIT_PER_DAY = 30;
 export const avatarRateLimit = createUserRateLimit(
   AVATAR_RATE_LIMIT_PER_MINUTE,
   AVATAR_RATE_LIMIT_PER_DAY,
-  '操作过于频繁，请稍后再试',
+  OPERATION_RATE_LIMIT_MESSAGE,
 );
 
 /** 每个用户每分钟最多改几次昵称 */
@@ -187,10 +190,30 @@ const NAME_RATE_LIMIT_PER_MINUTE = 10;
 const NAME_RATE_LIMIT_PER_DAY = 50;
 
 /** 限制用户改昵称的频率；和换头像各用一份额度 */
-export const nameRateLimit = createUserRateLimit(NAME_RATE_LIMIT_PER_MINUTE, NAME_RATE_LIMIT_PER_DAY, '操作过于频繁，请稍后再试');
+export const nameRateLimit = createUserRateLimit(NAME_RATE_LIMIT_PER_MINUTE, NAME_RATE_LIMIT_PER_DAY, OPERATION_RATE_LIMIT_MESSAGE);
+
+/** 每个用户每分钟最多取公告、报公告事件的次数 */
+const ANNOUNCEMENT_RATE_LIMIT_PER_MINUTE = 60;
+
+/** 每个用户每天最多取公告、报公告事件的次数 */
+const ANNOUNCEMENT_RATE_LIMIT_PER_DAY = 2000;
 
 /** 限制登录用户取公告、报「看到了、点了什么」的频率；App 每次回到前台最多取一次，正常使用远低于此 */
-export const announcementRateLimit = createUserRateLimit(60, 2000, '操作过于频繁，请稍后再试');
+export const announcementRateLimit = createUserRateLimit(
+  ANNOUNCEMENT_RATE_LIMIT_PER_MINUTE,
+  ANNOUNCEMENT_RATE_LIMIT_PER_DAY,
+  OPERATION_RATE_LIMIT_MESSAGE,
+);
+
+/** 每个用户每分钟最多领几次公告礼物 */
+const GIFT_CLAIM_RATE_LIMIT_PER_MINUTE = 10;
+
+/** 每个用户每天最多领几次公告礼物 */
+const GIFT_CLAIM_RATE_LIMIT_PER_DAY = 100;
 
 /** 限制用户领公告礼物的频率；重复领不会重复入账，这里只防脚本循环调用点数服务 */
-export const giftClaimRateLimit = createUserRateLimit(10, 100, '操作过于频繁，请稍后再试');
+export const giftClaimRateLimit = createUserRateLimit(
+  GIFT_CLAIM_RATE_LIMIT_PER_MINUTE,
+  GIFT_CLAIM_RATE_LIMIT_PER_DAY,
+  OPERATION_RATE_LIMIT_MESSAGE,
+);

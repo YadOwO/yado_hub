@@ -31,6 +31,7 @@ import { type IPage, toPage } from '../../shared/pagination.js';
 import { deleteUserFeedback, type IUserFeedbackDeletionOps } from './account-deletion.js';
 import { attachImages, type IMessageWithImages, loadImages, lockUserFeedback } from './images.js';
 import { notifyNewFeedback, shouldNotifyFeedback } from './notify.js';
+import type { AdminTicketListQuery } from './schemas.js';
 
 /** 写入一条消息所需的内容 */
 export interface INewMessage {
@@ -44,14 +45,6 @@ export interface INewMessage {
   diagnostics: IFeedbackDiagnostic[] | null;
   /** 已经传好的图片 ID（小写），按显示顺序；管理员消息为空数组 */
   imageIds: readonly string[];
-}
-
-/** 管理端反馈单列表的筛选条件 */
-export interface IAdminTicketFilter {
-  status?: FeedbackTicketStatus;
-  product?: ProductCode;
-  before?: number;
-  limit: number;
 }
 
 /** 管理端反馈单列表中的一项 */
@@ -306,7 +299,7 @@ export async function countUserUnread(product: ProductCode, userId: string): Pro
 // ---------------------------------------------------------------------------
 
 /** 按状态、产品筛选反馈单，按最新消息倒序分页 */
-export async function listAdminTickets(filter: IAdminTicketFilter): Promise<IPage<IAdminTicketItem>> {
+export async function listAdminTickets(filter: AdminTicketListQuery): Promise<IPage<IAdminTicketItem>> {
   const rows = await db
     .select({
       ticket: feedbackTickets,

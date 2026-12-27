@@ -211,6 +211,9 @@ export const AdminTicketListQuerySchema = PageQuerySchema.extend({
   product: ProductSchema.optional().openapi({ description: '按产品筛选；不传表示全部' }),
 });
 
+/** 管理端反馈单列表的筛选与分页条件 */
+export type AdminTicketListQuery = z.infer<typeof AdminTicketListQuerySchema>;
+
 /** 管理端反馈单列表中的一项 */
 const AdminTicketListItemSchema = FeedbackTicketSchema.extend({
   conversationId: z.uuid(),
