@@ -146,7 +146,9 @@ export function describeDraft(draft, targetNames) {
   lines.push(`视频：${draft.media === null ? '没有' : Object.keys(draft.media).map((key) => LANGUAGES[key]).join('、')}`);
   lines.push(`按钮：${draft.gift ? '领取' : draft.action === null ? '只有「知道了」' : draft.action.kind === 'page' ? `去看看 → App 的 ${draft.action.page} 页` : `查看详情 → ${draft.action.url}`}`);
   if (draft.gift !== null) {
-    lines.push(`礼物：${giftText(draft.gift)}；只给发布之前注册的账号，发出去收不回来`);
+    // 新账号能领时带上字段名，agent 照着抄回草稿文件时才知道写什么
+    const audience = draft.gift.allowsNewAccounts ? '发布之后注册的新账号也能领（allowsNewAccounts: true）' : '只给发布之前注册的账号';
+    lines.push(`礼物：${giftText(draft.gift)}；${audience}，发出去收不回来`);
   }
   lines.push(`最低版本：${draft.minVersion ?? '不限（1.8 起才能收到公告）'}`);
   lines.push(`结束：${draft.endsAt === null ? '不自动结束，直到停用' : formatTime(draft.endsAt)}`);
@@ -154,11 +156,35 @@ export function describeDraft(draft, targetNames) {
   return lines.join('\n');
 }
 
+/** 草稿里每段视频和静态图的地址，一段一行；各台服务器的地址不同，都要列出来 */
+function describeMediaUrls(media) {
+  const lines = [];
+  for (const [server, byLanguage] of Object.entries(media ?? {})) {
+    for (const [language, name] of Object.entries(LANGUAGES)) {
+      for (const appearance of ['light', 'dark']) {
+        const clip = byLanguage?.[language]?.[appearance];
+        if (clip) {
+          lines.push(`  ${server} ${name} ${appearance}：视频 ${clip.videoUrl}，静态图 ${clip.imageUrl}`);
+        }
+      }
+    }
+  }
+  return lines;
+}
+
 /** 用户改过的草稿存不进去时给 agent 看的：服务器上现在的内容，和看过之后怎么再存 */
 export function describeConflict(current) {
   const media = current.media?.us ?? current.media?.cn ?? null;
-  return `现在的内容（${formatTime(current.updatedAt)}改）：\n${describeDraft({ ...current, media }, [])}\n` +
-    `先把用户改的地方抄进草稿文件，再加 --seen ${current.updatedAt} 存一次`;
+  const lines = [`现在的内容（${formatTime(current.updatedAt)}改）：`, describeDraft({ ...current, media }, [])];
+  const mediaLines = describeMediaUrls(current.media);
+  if (mediaLines.length > 0) {
+    lines.push(...mediaLines, '用户可能换过视频：先把上面的视频和静态图下载到草稿文件旁边，media 里写下载后的本地路径，不然会被草稿文件里的旧视频盖掉');
+  }
+  lines.push(current.targets.length === 0
+    ? '管理端现在没勾服务器'
+    : `管理端现在勾的服务器：${current.targets.join('、')}（dev 的草稿显示成 us）；--to 照这个写，线上和 dev 不要混`);
+  lines.push(`先把用户改的地方抄进草稿文件，再加 --seen ${current.updatedAt} 存一次`);
+  return lines.join('\n');
 }
 
 /** 一条已发公告的状态和总数，一行 */

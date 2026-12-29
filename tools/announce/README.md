@@ -21,6 +21,7 @@ node tools/announce/announce.mjs stop <公告 ID> --to cn,us                    
 `draft` 存进管理端「公告」页最上面的「草稿」，用户点开就是填好的「写公告」，可以改、可以指定用户，发布后草稿自动消失。
 草稿不受下面代发的上限限制，因为最后是用户自己发。已经发布的不能再存。
 用户改过、或在管理端试发过的草稿，第一次存会被挡下，并打印现在的内容：把用户改的地方抄进草稿文件，再按提示加 `--seen <时间>` 存一次。
+视频打印的是地址，要先下载下来，在 `media` 里写本地路径，不然用户换的视频会被盖掉。
 存过以后内容变了，要重新试发。
 `drafts` 看还没发的草稿。
 
@@ -43,6 +44,7 @@ node tools/announce/announce.mjs stop <公告 ID> --to cn,us                    
 - `endsAt` 要带时区；不写就一直有效，直到停用。
 - `action`：`{ "kind": "page", "page": "budget" }` 或 `{ "kind": "web", "url": "https://…" }`；带礼物时不能写。能去的页面见 yado_console `announcements/api.ts` 的 `APP_PAGES`。
 - `media`：`{ "zh-Hans": { "light": { "video": "a.mp4", "image": "a.png" }, "dark": { … } } }`，路径相对草稿；视频最大 2 MB，图片最大 500 KB。
+- `gift.allowsNewAccounts`：不写是 `false`；`true` 表示发布之后注册的账号也能领，只能用在存草稿、由用户在管理端发布时，agent 自己 `trial`、`publish` 会被拒绝。
 - `id` 不用写，第一次运行时自动补进草稿。
 
 ## 限制（由服务器执行）

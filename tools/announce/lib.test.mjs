@@ -58,6 +58,13 @@ describe('代发公告的草稿', () => {
     assert.match(text, /英文用户看不到/);
     assert.match(text, /广州（线上），所有人/);
   });
+
+  it('礼物写明新账号能不能领', () => {
+    const open = describeDraft(parse({ gift: { points: 60, allowsNewAccounts: true } }), []);
+    assert.match(open, /新账号也能领/);
+    assert.doesNotMatch(open, /只给发布之前注册的账号/);
+    assert.match(describeDraft(parse({ gift: { points: 60 } }), []), /只给发布之前注册的账号/);
+  });
 });
 
 describe('服务器返回的是不是要发的那份', () => {
@@ -106,14 +113,27 @@ describe('服务器返回的是不是要发的那份', () => {
 });
 
 describe('用户改过的草稿', () => {
+  /** 只勾了广州、只传了广州的浅色视频，标题还空着 */
+  const current = {
+    id: 'a', product: 'yadoa', type: 'feature', targets: ['cn'], texts: { 'zh-Hans': { title: '', body: '用户改的' } },
+    media: { cn: { 'zh-Hans': { light: { videoUrl: 'https://x/a.mp4', imageUrl: 'https://x/a.png' }, dark: null } } },
+    action: null, gift: null, minVersion: '1.8', endsAt: null, trialIds: {}, updatedAt: '2026-12-29T09:42:26.412Z',
+  };
+
   it('打印现在的内容和再存一次要带的时间；标题还空着、只传了一台的视频也不出错', () => {
-    const text = describeConflict({
-      id: 'a', product: 'yadoa', type: 'feature', targets: ['cn'], texts: { 'zh-Hans': { title: '', body: '用户改的' } },
-      media: { cn: { 'zh-Hans': { light: { videoUrl: 'https://x/a.mp4', imageUrl: 'https://x/a.png' }, dark: null } } },
-      action: null, gift: null, minVersion: '1.8', endsAt: null, trialIds: {}, updatedAt: '2026-12-29T09:42:26.412Z',
-    });
+    const text = describeConflict(current);
     assert.match(text, /用户改的/);
     assert.match(text, /视频：简体/);
+    assert.match(text, /https:\/\/x\/a\.mp4/);
+    assert.match(text, /https:\/\/x\/a\.png/);
+    assert.match(text, /下载到草稿文件旁边/);
+    assert.match(text, /管理端现在勾的服务器：cn/);
     assert.match(text, /--seen 2026-12-29T09:42:26\.412Z/);
+  });
+
+  it('没有视频时不提下载，没勾服务器时写明', () => {
+    const text = describeConflict({ ...current, media: null, targets: [] });
+    assert.doesNotMatch(text, /下载到草稿文件旁边/);
+    assert.match(text, /管理端现在没勾服务器/);
   });
 });
