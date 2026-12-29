@@ -14,3 +14,6 @@ pnpm-debug.log*
 .idea/
 .vscode/*
 !.vscode/extensions.json
+
+# 代发公告的草稿（tools/announce）
+.announce/
