@@ -96,6 +96,11 @@ const envSchema = z.object({
    * 和 AGENT_MACHINE_TOKENS 互不通用。未配置时代发接口一律 401；作废时删掉对应一项再重启。
    */
   ANNOUNCEMENT_PUBLISHER_TOKENS: hashedTokens,
+  /**
+   * agent 试发公告时发给谁：用户自己手机上登录的账号，Logto 用户 ID，逗号分隔。
+   * 和管理员分开配：管理端和手机上用的可能不是同一个账号，而这里的账号没有管理权限。留空时发给管理员。
+   */
+  ANNOUNCEMENT_TRIAL_USER_IDS: z.string().default(''),
 
   /**
    * Logto Machine-to-Machine 应用 ID：注销账号的最后一步用它调 Management API 删除 Logto 用户。
@@ -275,6 +280,8 @@ export const env = {
   isDevAuthBypassEnabled: raw.AUTH_DEV_BYPASS === 'true' && !isProduction,
   /** 管理员用户 ID 集合；未配置时为空，任何人都不是管理员 */
   adminUserIds: new Set(splitCommaSeparated(raw.ADMIN_USER_IDS)),
+  /** 试发公告发给哪些用户 ID；没配时用管理员名单 */
+  announcementTrialUserIds: splitCommaSeparated(raw.ANNOUNCEMENT_TRIAL_USER_IDS || raw.ADMIN_USER_IDS),
   /** 凭证哈希 → 机器 ID；未配置时为空，任何机器都不能同步 */
   agentMachineTokens: parseHashedTokens(raw.AGENT_MACHINE_TOKENS),
   /** 凭证哈希 → 代发公告的 agent 名字；未配置时为空，谁都不能代发 */

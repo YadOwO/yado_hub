@@ -172,9 +172,9 @@ function checkPublisherGift(value: { gift: z.infer<typeof GiftSchema> | null; en
   }
 }
 
-/** agent 代发公告的请求：只能试发给管理员自己，或发给所有人，不能点名发给别的用户 */
+/** agent 代发公告的请求：只能试发给用户自己的账号，或发给所有人，不能点名发给别的用户 */
 export const PublisherAnnouncementSchema = PublishFieldsSchema.extend({
-  isTrial: z.boolean().openapi({ description: 'true 只发给这台服务器的管理员自己看看；false 发给所有人' }),
+  isTrial: z.boolean().openapi({ description: 'true 只发给用户自己的试发账号看看；false 发给所有人' }),
 })
   .superRefine(refineWith(checkPublishFields))
   .superRefine(refineWith(checkPublisherGift))
