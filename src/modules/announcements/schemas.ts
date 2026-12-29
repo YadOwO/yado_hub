@@ -81,13 +81,67 @@ export const AnnouncementContentSchema = z.object({
 /** 公告的内容 */
 export type AnnouncementContent = z.infer<typeof AnnouncementContentSchema>;
 
-/** 发布公告的请求 */
-export const PublishAnnouncementSchema = AnnouncementContentSchema.extend({
+/** agent 代发的礼物最多送多少点：万一发错或凭证泄露，损失有限；要送更多由管理员在管理端发 */
+export const PUBLISHER_GIFT_MAX_POINTS = 100;
+
+/** agent 代发的礼物最多送多少天会员 */
+export const PUBLISHER_GIFT_MAX_DAYS = 31;
+
+/** agent 代发、发给所有人的礼物最长能领多少天 */
+export const PUBLISHER_GIFT_MAX_OPEN_DAYS = 31;
+
+/** 发布公告时两种请求（管理员、agent 代发）共有的部分 */
+const PublishFieldsSchema = AnnouncementContentSchema.extend({
   id: z.uuid().openapi({ description: '管理端生成；两台服务器发同一条时用同一个 ID，重发返回原来那条' }),
   product: z.enum(PRODUCT_CODES),
   type: z.enum(ANNOUNCEMENT_TYPES).openapi({ description: 'feature 新功能，notice 通知，greeting 祝福，gift 礼物' }),
   minVersion: VersionSchema.nullable().openapi({ description: '最低 App 版本；null 表示所有版本，新功能必填' }),
   endsAt: z.iso.datetime().nullable().openapi({ description: '结束时刻；null 表示直到停用' }),
+});
+
+/** 记一条校验错误 */
+type Reject = (path: string, message: string) => void;
+
+/** 公告各部分能不能放在一起 */
+function checkPublishFields(value: z.infer<typeof PublishFieldsSchema>, reject: Reject): void {
+  if (value.type === 'feature' && value.minVersion === null) {
+    reject('minVersion', '新功能必须填最低版本');
+  }
+  if (value.type === 'feature' && value.gift !== null) {
+    reject('gift', '新功能不能带礼物');
+  }
+  if (value.type === 'gift' && value.gift === null) {
+    reject('gift', '礼物类型必须填送什么');
+  }
+  if (value.type === 'notice') {
+    for (const text of Object.values(value.texts)) {
+      if (text !== undefined && (text.body === null || text.body === '')) {
+        reject('texts', '通知的每种语言都要有正文');
+        break;
+      }
+    }
+  }
+  if (value.gift !== null) {
+    if (value.gift.points === 0 && value.gift.membershipDays === 0) {
+      reject('gift', '点数和会员天数至少送一样');
+    }
+    if (value.action !== null) {
+      reject('action', '带礼物的公告按钮固定是「领取」，不能再配跳转');
+    }
+    if (!GIFT_PRODUCTS.includes(value.product)) {
+      reject('gift', '这个产品还不能送点数和会员');
+    }
+  }
+}
+
+/** 把「值 + 报错函数」形式的检查接到 Zod 上 */
+function refineWith<T>(check: (value: T, reject: Reject) => void) {
+  return (value: T, context: z.RefinementCtx): void =>
+    check(value, (path, message) => context.addIssue({ code: 'custom', path: [path], message }));
+}
+
+/** 发布公告的请求 */
+export const PublishAnnouncementSchema = PublishFieldsSchema.extend({
   recipients: z
     .array(z.string().min(1).max(128))
     .min(1)
@@ -95,41 +149,36 @@ export const PublishAnnouncementSchema = AnnouncementContentSchema.extend({
     .nullable()
     .openapi({ description: '只发给这些 Logto 用户 ID；null 表示发给所有人' }),
 })
-  .superRefine((value, context) => {
-    const reject = (path: string, message: string): void => context.addIssue({ code: 'custom', path: [path], message });
-    if (value.type === 'feature' && value.minVersion === null) {
-      reject('minVersion', '新功能必须填最低版本');
-    }
-    if (value.type === 'feature' && value.gift !== null) {
-      reject('gift', '新功能不能带礼物');
-    }
-    if (value.type === 'gift' && value.gift === null) {
-      reject('gift', '礼物类型必须填送什么');
-    }
-    if (value.type === 'notice') {
-      for (const text of Object.values(value.texts)) {
-        if (text !== undefined && (text.body === null || text.body === '')) {
-          reject('texts', '通知的每种语言都要有正文');
-          break;
-        }
-      }
-    }
-    if (value.gift !== null) {
-      if (value.gift.points === 0 && value.gift.membershipDays === 0) {
-        reject('gift', '点数和会员天数至少送一样');
-      }
-      if (value.action !== null) {
-        reject('action', '带礼物的公告按钮固定是「领取」，不能再配跳转');
-      }
-      if (!GIFT_PRODUCTS.includes(value.product)) {
-        reject('gift', '这个产品还不能送点数和会员');
-      }
-    }
-  })
+  .superRefine(refineWith(checkPublishFields))
   .openapi('PublishAnnouncement');
 
 /** 发布公告的请求 */
 export type PublishAnnouncement = z.infer<typeof PublishAnnouncementSchema>;
+
+/** agent 代发礼物的上限；试发也受限，正式发给所有人时还必须写结束时间 */
+function checkPublisherGift(value: { gift: z.infer<typeof GiftSchema> | null; endsAt: string | null; isTrial: boolean }, reject: Reject): void {
+  const { gift, endsAt, isTrial } = value;
+  if (gift === null) {
+    return;
+  }
+  if (gift.points > PUBLISHER_GIFT_MAX_POINTS || gift.membershipDays > PUBLISHER_GIFT_MAX_DAYS) {
+    reject('gift', `代发的礼物最多 ${PUBLISHER_GIFT_MAX_POINTS} 点、${PUBLISHER_GIFT_MAX_DAYS} 天会员，更多请在管理端发`);
+  }
+  if (gift.allowsNewAccounts) {
+    reject('gift', '代发的礼物只能给发布之前注册的账号，要给新账号请在管理端发');
+  }
+  if (!isTrial && (endsAt === null || new Date(endsAt).getTime() > Date.now() + PUBLISHER_GIFT_MAX_OPEN_DAYS * 86_400_000)) {
+    reject('endsAt', `代发的礼物要写结束时间，最长 ${PUBLISHER_GIFT_MAX_OPEN_DAYS} 天`);
+  }
+}
+
+/** agent 代发公告的请求：只能试发给管理员自己，或发给所有人，不能点名发给别的用户 */
+export const PublisherAnnouncementSchema = PublishFieldsSchema.extend({
+  isTrial: z.boolean().openapi({ description: 'true 只发给这台服务器的管理员自己看看；false 发给所有人' }),
+})
+  .superRefine(refineWith(checkPublishFields))
+  .superRefine(refineWith(checkPublisherGift))
+  .openapi('PublisherAnnouncement');
 
 /** 路径里的产品代号 */
 export const AnnouncementProductParamsSchema = z.object({
@@ -206,6 +255,7 @@ export const AdminAnnouncementSchema = AnnouncementContentSchema.extend({
   audience: z.enum(ANNOUNCEMENT_AUDIENCES),
   recipientCount: z.number().int().nonnegative().openapi({ description: '点名发给多少人；发给所有人时为 0' }),
   createdAt: z.iso.datetime(),
+  isByAgent: z.boolean().openapi({ description: '是不是 agent 代发的；false 是管理员在管理端发的' }),
   endsAt: z.iso.datetime().nullable(),
   stoppedAt: z.iso.datetime().nullable(),
   stats: z.object({

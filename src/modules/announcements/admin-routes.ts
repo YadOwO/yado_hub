@@ -4,17 +4,16 @@
  * 发布后不能改、不能删，只能停用。两台服务器各管各的，管理端发「都发」时分别调两台，用同一个公告 ID。
  */
 import { createRoute, z } from '@hono/zod-openapi';
-import { bodyLimit } from 'hono/body-limit';
 
 import { env } from '../../config/env.js';
 import { PRODUCT_CODES } from '../../config/products.js';
 import { requireAdmin } from '../../middleware/admin.js';
 import { requireAuth } from '../../middleware/auth.js';
-import { badRequest, payloadTooLarge, serviceNotConfigured } from '../../shared/errors.js';
+import { serviceNotConfigured } from '../../shared/errors.js';
 import { createLogtoManagementClient } from '../../shared/logto-management.js';
 import { createApp, jsonError } from '../../shared/openapi.js';
 import { NextBeforeSchema, PageQuerySchema } from '../../shared/pagination.js';
-import { MEDIA_CONTENT_TYPES, parseMediaContentType, VIDEO_MAX_BYTES } from './media.js';
+import { MEDIA_DESCRIPTION, mediaBodyLimit, mediaResponses, storeRequestMedia } from './media-request.js';
 import { MAX_RESOLVE_ENTRIES, resolveUsers } from './recipients.js';
 import {
   AdminAnnouncementSchema,
@@ -29,7 +28,6 @@ import {
   listReceipts,
   publishAnnouncement,
   stopAnnouncement,
-  storeAnnouncementMedia,
 } from './service.js';
 
 /** 公告管理端子应用 */
@@ -102,36 +100,13 @@ app.openapi(
     path: '/media',
     tags: ['admin'],
     summary: '传公告的视频或静态图',
-    description: `请求体是文件原始字节，Content-Type 为 ${MEDIA_CONTENT_TYPES.join('、')}；视频最大 2 MB，图片最大 500 KB。返回公开地址。`,
-    middleware: [
-      requireAuth,
-      requireAdmin,
-      bodyLimit({
-        maxSize: VIDEO_MAX_BYTES,
-        onError: () => {
-          throw payloadTooLarge('视频不能超过 2 MB');
-        },
-      }),
-    ] as const,
+    description: MEDIA_DESCRIPTION,
+    middleware: [requireAuth, requireAdmin, mediaBodyLimit] as const,
     security: [{ Bearer: [] }],
     request: { query: z.object({ product: ProductQuerySchema }) },
-    responses: {
-      200: { description: '已存好', content: { 'application/json': { schema: z.object({ url: z.url() }).openapi('AnnouncementMedia') } } },
-      400: jsonError('类型不支持，或文件内容和类型对不上'),
-      413: jsonError('太大'),
-      502: jsonError('没存成，可重试'),
-      503: jsonError('没配对象存储'),
-      ...authErrors,
-    },
+    responses: { ...mediaResponses, ...authErrors },
   }),
-  async (c) => {
-    const contentType = parseMediaContentType(c.req.header('Content-Type'));
-    if (contentType === null) {
-      throw badRequest('只能传 MP4、PNG、JPEG');
-    }
-    const body = new Uint8Array(await c.req.arrayBuffer());
-    return c.json({ url: await storeAnnouncementMedia(c.req.valid('query').product, contentType, body) }, 200);
-  },
+  async (c) => c.json(await storeRequestMedia(c, c.req.valid('query').product), 200),
 );
 
 app.openapi(

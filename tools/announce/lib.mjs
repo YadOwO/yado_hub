@@ -1,0 +1,151 @@
+/** 代发公告命令行的纯逻辑：读草稿、算确认码、排版给人看的内容。不联网、不读凭证，可单独测试。 */
+import { createHash, randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { dirname, extname, resolve } from 'node:path';
+
+/** 语言代号和名字；没填繁体时用户看到简体，没填英文时英文用户看不到这条 */
+const LANGUAGES = { 'zh-Hans': '简体', 'zh-Hant': '繁体', en: '英文' };
+
+/** 类型的名字，也是弹窗顶上的小字 */
+const TYPES = { feature: '新功能', notice: '通知', greeting: '祝福', gift: '礼物' };
+
+/** 按扩展名认文件类型 */
+const CONTENT_TYPES = { '.mp4': 'video/mp4', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg' };
+
+/** 草稿里能写的字段；写错名字时直接报错，免得漏发了礼物或结束时间还不知道 */
+const FIELDS = ['id', 'product', 'type', 'minVersion', 'endsAt', 'texts', 'media', 'action', 'gift'];
+
+/** 出错时给人看的一句话 */
+export class AnnounceError extends Error {}
+
+/**
+ * 读草稿：补齐没写的字段。内容对不对由服务器校验，这里只拦会让人误会的写法。
+ *
+ * @returns 请求体里除 isTrial 以外的部分；media 里还是本地文件路径
+ */
+export function parseDraft(raw) {
+  let value;
+  try {
+    value = JSON.parse(raw);
+  } catch {
+    throw new AnnounceError('草稿不是合法的 JSON');
+  }
+  const unknown = Object.keys(value).filter((key) => !FIELDS.includes(key));
+  if (unknown.length > 0) {
+    throw new AnnounceError(`草稿里有不认识的字段：${unknown.join('、')}`);
+  }
+  if (!(value.type in TYPES)) {
+    throw new AnnounceError(`type 要是 ${Object.keys(TYPES).join('、')} 之一`);
+  }
+  const languages = Object.keys(value.texts ?? {});
+  const wrong = [...languages, ...Object.keys(value.media ?? {})].filter((language) => !(language in LANGUAGES));
+  if (wrong.length > 0) {
+    throw new AnnounceError(`不认识的语言：${wrong.join('、')}`);
+  }
+  if (!languages.includes('zh-Hans')) {
+    throw new AnnounceError('缺简体的标题');
+  }
+  if (typeof value.endsAt === 'string' && Number.isNaN(Date.parse(value.endsAt))) {
+    throw new AnnounceError('endsAt 要写成 2027-01-04T00:00:00+08:00 这样，带时区');
+  }
+  if (typeof value.endsAt === 'string' && !/(Z|[+-]\d{2}:\d{2})$/.test(value.endsAt)) {
+    throw new AnnounceError('endsAt 没写时区，结尾加上 +08:00 或 -08:00');
+  }
+  return {
+    id: (value.id ?? randomUUID()).toLowerCase(),
+    product: value.product ?? 'yadoa',
+    type: value.type,
+    minVersion: value.minVersion ?? null,
+    endsAt: value.endsAt ? new Date(value.endsAt).toISOString() : null,
+    texts: Object.fromEntries(Object.entries(value.texts).map(([key, text]) => [key, { title: text.title, body: text.body ?? null }])),
+    media: value.media ?? null,
+    action: value.action ?? null,
+    gift: value.gift
+      ? { points: 0, pointsValidDays: 30, membershipDays: 0, allowsNewAccounts: false, ...value.gift }
+      : null,
+  };
+}
+
+/** 把 media 里的每个本地文件换成 replace(路径) 的结果；没有视频时返回 null */
+export async function mapMedia(media, replace) {
+  if (media === null) {
+    return null;
+  }
+  const clip = async (value) => ({ videoUrl: await replace(value.video), imageUrl: await replace(value.image) });
+  const result = {};
+  for (const [language, { light, dark }] of Object.entries(media)) {
+    result[language] = { light: await clip(light), dark: dark ? await clip(dark) : null };
+  }
+  return result;
+}
+
+/** 读一个视频或图片；路径相对草稿所在的文件夹 */
+export function readMediaFile(draftPath, file) {
+  const contentType = CONTENT_TYPES[extname(file ?? '').toLowerCase()];
+  if (contentType === undefined) {
+    throw new AnnounceError(`只能传 MP4、PNG、JPEG，每段视频要配一张静态图：${file}`);
+  }
+  try {
+    return { contentType, body: readFileSync(resolve(dirname(draftPath), file)) };
+  } catch {
+    throw new AnnounceError(`读不到文件：${file}`);
+  }
+}
+
+/**
+ * 确认码：内容、视频图片、发到哪几台都算进去。用户点头的是哪一份就只能发哪一份，改过一个字就对不上。
+ */
+export async function confirmCode(draft, draftPath, targets) {
+  const media = await mapMedia(draft.media, (file) =>
+    createHash('sha256').update(readMediaFile(draftPath, file).body).digest('hex'),
+  );
+  const content = JSON.stringify({ ...draft, media, targets: [...targets].sort() });
+  return createHash('sha256').update(content).digest('hex').slice(0, 8);
+}
+
+/** 时刻同时写北京时间和美西时间，用户在美西、用户群多在大陆 */
+export function formatTime(iso) {
+  const format = (timeZone) =>
+    new Intl.DateTimeFormat('zh-CN', { timeZone, dateStyle: 'short', timeStyle: 'short', hourCycle: 'h23' }).format(new Date(iso));
+  return `${format('Asia/Shanghai')} 北京（${format('America/Los_Angeles')} 美西）`;
+}
+
+/** 礼物的一句话 */
+function giftText(gift) {
+  return [
+    gift.points > 0 ? `${gift.points} 点（领取后 ${gift.pointsValidDays} 天内有效）` : '',
+    gift.membershipDays > 0 ? `${gift.membershipDays} 天会员` : '',
+  ].filter(Boolean).join(' + ');
+}
+
+/** 排版成给用户确认的样子 */
+export function describeDraft(draft, targetNames) {
+  const lines = [`类型：${TYPES[draft.type]}`];
+  for (const [language, name] of Object.entries(LANGUAGES)) {
+    const text = draft.texts[language];
+    if (text !== undefined) {
+      lines.push(`${name}：${text.title}${text.body ? `\n      ${text.body.replaceAll('\n', '\n      ')}` : ''}`);
+    } else {
+      lines.push(language === 'en' ? '英文：没填，英文用户看不到这条' : `${name}：没填，显示简体`);
+    }
+  }
+  lines.push(`视频：${draft.media === null ? '没有' : Object.keys(draft.media).map((key) => LANGUAGES[key]).join('、')}`);
+  lines.push(`按钮：${draft.gift ? '领取' : draft.action === null ? '只有「知道了」' : draft.action.kind === 'page' ? `去看看 → App 的 ${draft.action.page} 页` : `查看详情 → ${draft.action.url}`}`);
+  if (draft.gift !== null) {
+    lines.push(`礼物：${giftText(draft.gift)}；只给发布之前注册的账号，发出去收不回来`);
+  }
+  lines.push(`最低版本：${draft.minVersion ?? '不限（1.8 起才能收到公告）'}`);
+  lines.push(`结束：${draft.endsAt === null ? '不自动结束，直到停用' : formatTime(draft.endsAt)}`);
+  lines.push(`发到：${targetNames.join('、')}，所有人`);
+  return lines.join('\n');
+}
+
+/** 一条已发公告的状态和总数，一行 */
+export function describeSent(item, now = new Date()) {
+  const state = item.stoppedAt !== null ? '已停用' : item.endsAt !== null && new Date(item.endsAt) <= now ? '已结束' : '生效中';
+  const { stats } = item;
+  const claimed = item.gift === null ? '' : `，${stats.claimed} 人领到`;
+  const audience = item.audience === 'all' ? '所有人' : `指定 ${item.recipientCount} 人`;
+  return `${item.id}  [${state}] ${TYPES[item.type]}「${item.texts['zh-Hans'].title}」 ${audience}，${formatTime(item.createdAt)}发；` +
+    `${stats.shown} 人看到、${stats.primary} 人点按钮、${stats.dismiss} 人关掉${claimed}；没登录的看到 ${stats.guestShown} 次`;
+}

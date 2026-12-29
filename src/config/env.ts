@@ -28,6 +28,24 @@ const optionalNonEmptyString = z.preprocess(blankToUndefined, z.string().trim().
 /** 可选的 http(s) 地址，留空视为未配置；写了但不是合法地址时启动失败 */
 const optionalHttpUrl = z.preprocess(blankToUndefined, z.url({ protocol: /^https?$/ }).trim().optional());
 
+/** 机器凭证名单：`名字:凭证的 sha256`，逗号分隔。只存哈希，不存凭证本身；留空时谁都通不过 */
+const hashedTokens = z
+  .string()
+  .default('')
+  .refine((value) => splitCommaSeparated(value).every((item) => /^[a-z0-9][a-z0-9-]{0,39}:[0-9a-f]{64}$/.test(item)), {
+    message: '格式应为 名字:sha256（64 位小写十六进制），多个用逗号分隔',
+  });
+
+/** 把校验过的机器凭证名单解析成「凭证哈希 → 名字」 */
+function parseHashedTokens(value: string): ReadonlyMap<string, string> {
+  return new Map(
+    splitCommaSeparated(value).map((item) => {
+      const [name = '', hash = ''] = item.split(':');
+      return [hash, name] as const;
+    }),
+  );
+}
+
 /** 启动时校验配置并补齐默认值 */
 const envSchema = z.object({
   /** HTTP 监听端口，与本地开发及部署端口配置保持一致 */
@@ -71,16 +89,13 @@ const envSchema = z.object({
    * 允许同步 agent 状态的机器：`机器 ID:凭证的 sha256`，逗号分隔，例如 `m5-mac:3f2a…`。
    * 只存哈希，不存凭证本身；凭证由 Mac 上的 `agentctl hub setup` 生成。未配置时同步接口一律 401。
    */
-  AGENT_MACHINE_TOKENS: z
-    .string()
-    .default('')
-    .refine(
-      (value) =>
-        splitCommaSeparated(value).every((item) =>
-          /^[a-z0-9][a-z0-9-]{0,39}:[0-9a-f]{64}$/.test(item),
-        ),
-      { message: '格式应为 机器ID:sha256（64 位小写十六进制），多台用逗号分隔' },
-    ),
+  AGENT_MACHINE_TOKENS: hashedTokens,
+
+  /**
+   * 能代发公告的 agent：`名字:凭证的 sha256`，例如 `claude-mac:3f2a…`。只能调 /v1/announcement-publisher，
+   * 和 AGENT_MACHINE_TOKENS 互不通用。未配置时代发接口一律 401；作废时删掉对应一项再重启。
+   */
+  ANNOUNCEMENT_PUBLISHER_TOKENS: hashedTokens,
 
   /**
    * Logto Machine-to-Machine 应用 ID：注销账号的最后一步用它调 Management API 删除 Logto 用户。
@@ -261,12 +276,9 @@ export const env = {
   /** 管理员用户 ID 集合；未配置时为空，任何人都不是管理员 */
   adminUserIds: new Set(splitCommaSeparated(raw.ADMIN_USER_IDS)),
   /** 凭证哈希 → 机器 ID；未配置时为空，任何机器都不能同步 */
-  agentMachineTokens: new Map(
-    splitCommaSeparated(raw.AGENT_MACHINE_TOKENS).map((item) => {
-      const [machineId = '', hash = ''] = item.split(':');
-      return [hash, machineId] as const;
-    }),
-  ),
+  agentMachineTokens: parseHashedTokens(raw.AGENT_MACHINE_TOKENS),
+  /** 凭证哈希 → 代发公告的 agent 名字；未配置时为空，谁都不能代发 */
+  announcementPublisherTokens: parseHashedTokens(raw.ANNOUNCEMENT_PUBLISHER_TOKENS),
 } as const;
 
 if (raw.AUTH_DEV_BYPASS === 'true' && isProduction) {
