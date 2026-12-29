@@ -17,7 +17,7 @@ const CONTENT_TYPES = { '.mp4': 'video/mp4', '.png': 'image/png', '.jpg': 'image
 const FIELDS = ['id', 'product', 'type', 'minVersion', 'endsAt', 'texts', 'media', 'action', 'gift', 'trials'];
 
 /** 一条公告里由发布的人决定的内容；ID、统计、是不是试发这些不算 */
-const CONTENT_KEYS = ['type', 'texts', 'media', 'action', 'gift', 'minVersion', 'endsAt'];
+const CONTENT_KEYS = ['product', 'type', 'texts', 'media', 'action', 'gift', 'minVersion', 'endsAt'];
 
 /** 出错时给人看的一句话 */
 export class AnnounceError extends Error {}

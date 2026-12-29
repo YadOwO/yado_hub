@@ -63,6 +63,7 @@ describe('代发公告的草稿', () => {
 describe('服务器返回的是不是要发的那份', () => {
   const clip = { videoUrl: 'https://x/a.mp4', imageUrl: 'https://x/a.png' };
   const expected = {
+    product: 'yadoa',
     type: 'greeting',
     texts: { 'zh-Hans': { title: '新年快乐', body: null }, en: { title: 'Happy New Year', body: null } },
     media: { 'zh-Hans': { light: clip, dark: null } },
@@ -87,8 +88,9 @@ describe('服务器返回的是不是要发的那份', () => {
     assert.equal(isSameAnnouncement(sent, trial), true);
   });
 
-  it('类型、文字、视频、按钮、礼物、最低版本、结束时间，改了哪样都能发现', () => {
+  it('产品、类型、文字、视频、按钮、礼物、最低版本、结束时间，改了哪样都能发现', () => {
     const changes = {
+      product: 'yadoi',
       type: 'notice',
       texts: { ...expected.texts, 'zh-Hans': { title: '新年快乐', body: '谢谢' } },
       media: { 'zh-Hans': { light: { ...clip, videoUrl: 'https://x/b.mp4' }, dark: null } },
