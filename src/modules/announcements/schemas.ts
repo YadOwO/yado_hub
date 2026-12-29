@@ -16,6 +16,9 @@ export const GIFT_PRODUCTS: readonly string[] = ['yadoa'];
 /** 一条公告最多点名发给多少人 */
 export const MAX_RECIPIENTS = 1000;
 
+/** 一次试发最多发给几个账号：试发是给自己人看的，不能拿它绕过「先试发」 */
+export const MAX_TRIAL_RECIPIENTS = 5;
+
 /** 一份礼物最多送多少点，和 yado_ai 的上限一致 */
 export const GIFT_MAX_POINTS = 2000;
 
@@ -96,7 +99,13 @@ const PublishFieldsSchema = AnnouncementContentSchema.extend({
   product: z.enum(PRODUCT_CODES),
   type: z.enum(ANNOUNCEMENT_TYPES).openapi({ description: 'feature 新功能，notice 通知，greeting 祝福，gift 礼物' }),
   minVersion: VersionSchema.nullable().openapi({ description: '最低 App 版本；null 表示所有版本，新功能必填' }),
-  endsAt: z.iso.datetime().nullable().openapi({ description: '结束时刻；null 表示直到停用' }),
+  endsAt: z.iso.datetime().nullable().openapi({ description: '结束时刻；null 表示直到停用。试发时不用，固定一天后结束' }),
+  isTrial: z.boolean().default(false).openapi({ description: 'true 是试发：只发给自己的账号看效果，一天后结束' }),
+  trialId: z
+    .uuid()
+    .nullable()
+    .default(null)
+    .openapi({ description: '正式发布时必填：这台服务器上试发过的那条的 ID，类型、文字、视频、按钮、礼物要和它一样' }),
 });
 
 /** 记一条校验错误 */
@@ -150,6 +159,13 @@ export const PublishAnnouncementSchema = PublishFieldsSchema.extend({
     .openapi({ description: '只发给这些 Logto 用户 ID；null 表示发给所有人' }),
 })
   .superRefine(refineWith(checkPublishFields))
+  .superRefine(
+    refineWith(({ isTrial, recipients }, reject) => {
+      if (isTrial && (recipients === null || recipients.length > MAX_TRIAL_RECIPIENTS)) {
+        reject('recipients', `试发要写发给谁，最多 ${MAX_TRIAL_RECIPIENTS} 个账号`);
+      }
+    }),
+  )
   .openapi('PublishAnnouncement');
 
 /** 发布公告的请求 */
@@ -174,7 +190,7 @@ function checkPublisherGift(value: { gift: z.infer<typeof GiftSchema> | null; en
 
 /** agent 代发公告的请求：只能试发给用户自己的账号，或发给所有人，不能点名发给别的用户 */
 export const PublisherAnnouncementSchema = PublishFieldsSchema.extend({
-  isTrial: z.boolean().openapi({ description: 'true 只发给用户自己的试发账号看看；false 发给所有人' }),
+  isTrial: z.boolean().openapi({ description: 'true 只发给用户自己的试发账号看看；false 发给所有人，要带 trialId' }),
 })
   .superRefine(refineWith(checkPublishFields))
   .superRefine(refineWith(checkPublisherGift))
@@ -212,6 +228,10 @@ export const AnnouncementDraftContentSchema = z.object({
     .nullable(),
   minVersion: z.string().trim().max(20).nullable(),
   endsAt: z.iso.datetime().nullable(),
+  trialIds: z
+    .object({ us: z.uuid().optional(), cn: z.uuid().optional() })
+    .default({})
+    .openapi({ description: '这份内容在每台服务器上试发过的那条的 ID；改了内容就要清掉' }),
 });
 
 /** 存草稿的请求 */
@@ -309,6 +329,7 @@ export const AdminAnnouncementSchema = AnnouncementContentSchema.extend({
   recipientCount: z.number().int().nonnegative().openapi({ description: '点名发给多少人；发给所有人时为 0' }),
   createdAt: z.iso.datetime(),
   isByAgent: z.boolean().openapi({ description: '是不是 agent 代发的；false 是管理员在管理端发的' }),
+  isTrial: z.boolean().openapi({ description: '是不是试发' }),
   endsAt: z.iso.datetime().nullable(),
   stoppedAt: z.iso.datetime().nullable(),
   stats: z.object({

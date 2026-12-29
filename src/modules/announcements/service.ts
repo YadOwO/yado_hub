@@ -4,6 +4,8 @@
  * 登录用户按人记（announcement_receipts），没登录的只记总数。写用户记录前取用户级 advisory lock 并再查一次注销名单，
  * 注销删完之后不会再写回来，做法和数据联动一致。
  */
+import { isDeepStrictEqual } from 'node:util';
+
 import { and, count, desc, eq, exists, gt, inArray, isNull, lt, or, sql, type SQL } from 'drizzle-orm';
 
 import { env } from '../../config/env.js';
@@ -19,6 +21,7 @@ import { isUserDeleted } from '../../shared/deleted-users.js';
 import {
   accountDeleted,
   announcementFeatureExists,
+  announcementTrialRequired,
   announcementUnavailable,
   badRequest,
   errorName,
@@ -294,6 +297,32 @@ export function storeAnnouncementMedia(product: ProductCode, contentType: MediaC
   return uploadMedia(storage, openObjectStore(storage), product, contentType, body);
 }
 
+/** 试发的公告多久后自己结束 */
+const TRIAL_DURATION_MS = 86_400_000;
+
+/**
+ * 正式发布前必须先试发过：这台服务器上有一条试发，而且用户看到的内容（类型、文字、视频、按钮、礼物）一模一样。
+ *
+ * 发给谁、最低版本、结束时间不影响弹窗的样子，试发后可以改。试发过期或停用了也算数。
+ */
+async function assertTrialPassed(tx: DbTransaction, input: PublishAnnouncement): Promise<void> {
+  const { trialId, product, type, texts, media, action, gift } = input;
+  if (trialId === null) {
+    throw announcementTrialRequired('要先试发给自己看过，才能发给用户');
+  }
+  const [trial] = await tx
+    .select()
+    .from(announcements)
+    .where(and(eq(announcements.id, trialId), eq(announcements.isTrial, true), eq(announcements.product, product)))
+    .limit(1);
+  if (trial === undefined) {
+    throw announcementTrialRequired('这台服务器上没有试发过，先试发给自己看看');
+  }
+  if (trial.type !== type || !isDeepStrictEqual(contentOf(trial), AnnouncementContentSchema.parse({ texts, media, action, gift }))) {
+    throw announcementTrialRequired('试发之后内容又改过，要重新试发');
+  }
+}
+
 /** agent 代发给所有人前，看 24 小时内的额度用完没有。停用过的也算，免得靠反复停用绕过去 */
 async function assertPublisherQuota(tx: DbTransaction, author: string, hasGift: boolean, now: Date): Promise<void> {
   const rows = await tx
@@ -315,13 +344,13 @@ async function assertPublisherQuota(tx: DbTransaction, author: string, hasGift: 
 }
 
 /**
- * 发布一条公告，立即生效。同一 ID 重发返回原来那条，不改内容。
+ * 发布一条公告，立即生效。同一 ID 重发返回原来那条，不改内容。正式发布前必须先试发过（见 assertTrialPassed）。
  *
  * @param author 发布人：管理员的 Logto 用户 ID，或 agentAuthor() 的结果（发给所有人时有每天的额度）
- * @throws 400 视频、图片不是自己传上来的，或结束时间已经过了；409 同一最低版本已有一条生效中的新功能；429 agent 今天的额度用完了
+ * @throws 400 视频、图片不是自己传上来的，或结束时间已经过了；409 没试发过或试发后改了内容，或同一最低版本已有一条生效中的新功能；429 agent 今天的额度用完了
  */
 export async function publishAnnouncement(input: PublishAnnouncement, author: string): Promise<AdminAnnouncementDTO> {
-  const { id, product, type, minVersion, texts, media, action, gift } = input;
+  const { id, product, type, minVersion, texts, media, action, gift, isTrial } = input;
   const recipients = [...new Set(input.recipients ?? [])];
   const now = new Date();
   await db.transaction(async (tx) => {
@@ -330,7 +359,11 @@ export async function publishAnnouncement(input: PublishAnnouncement, author: st
     if (existing.length > 0) {
       return;
     }
-    const endsAt = input.endsAt === null ? null : new Date(input.endsAt);
+    const plannedEnd = input.endsAt === null ? null : new Date(input.endsAt);
+    const endsAt = isTrial ? new Date(now.getTime() + TRIAL_DURATION_MS) : plannedEnd;
+    if (!isTrial) {
+      await assertTrialPassed(tx, input);
+    }
     if (endsAt !== null && endsAt <= now) {
       throw badRequest('结束时间已经过了');
     }
@@ -369,6 +402,7 @@ export async function publishAnnouncement(input: PublishAnnouncement, author: st
       gift,
       minVersion,
       audience: input.recipients === null ? 'all' : 'users',
+      isTrial,
       endsAt,
       createdAt: now,
       createdBy: author,
@@ -376,7 +410,7 @@ export async function publishAnnouncement(input: PublishAnnouncement, author: st
     if (recipients.length > 0) {
       await tx.insert(announcementRecipients).values(recipients.map((userId) => ({ announcementId: id, userId })));
     }
-    console.log(JSON.stringify({ event: 'announcement_published', id, product, type, recipientCount: recipients.length, author }));
+    console.log(JSON.stringify({ event: 'announcement_published', id, product, type, recipientCount: recipients.length, isTrial, author }));
   });
   return getAdminAnnouncement(id);
 }
@@ -427,6 +461,7 @@ async function toAdminDTOs(rows: readonly AnnouncementRow[]): Promise<AdminAnnou
       recipientCount: recipientStats.find((item) => item.id === row.id)?.total ?? 0,
       createdAt: row.createdAt.toISOString(),
       isByAgent: isAgentAuthor(row.createdBy),
+      isTrial: row.isTrial,
       endsAt: row.endsAt?.toISOString() ?? null,
       stoppedAt: row.stoppedAt?.toISOString() ?? null,
       stats: {

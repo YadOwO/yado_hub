@@ -74,21 +74,22 @@ app.openapi(
     path: '/',
     tags: ['announcement-publisher'],
     summary: '代发公告',
-    description: '立即生效，发布后不能改。isTrial 为 true 时只发给用户自己的试发账号（ANNOUNCEMENT_TRIAL_USER_IDS，没配时是管理员）。同一 ID 重发返回原来那条。',
+    description: '立即生效，发布后不能改。isTrial 为 true 时只发给用户自己的试发账号（ANNOUNCEMENT_TRIAL_USER_IDS，没配时是管理员）；false 时要带上试发那条的 trialId。同一 ID 重发返回原来那条。',
     middleware: [requireAnnouncementPublisher] as const,
     security: [{ Bearer: [] }],
     request: { body: { required: true, content: { 'application/json': { schema: PublisherAnnouncementSchema } } } },
     responses: {
       200: announcementResponse('已发布'),
       400: jsonError('内容不完整、礼物超过代发的上限、结束时间已过，或视频图片没传到这台服务器'),
-      409: jsonError('同一最低版本已有一条生效中的新功能，code 为 ANNOUNCEMENT_FEATURE_EXISTS'),
+      409: jsonError('没试发过或试发后改了内容，code 为 ANNOUNCEMENT_TRIAL_REQUIRED；同一最低版本已有一条生效中的新功能，code 为 ANNOUNCEMENT_FEATURE_EXISTS'),
       429: jsonError('24 小时内代发给所有人的条数用完了'),
       503: jsonError('没配试发账号，也没配管理员'),
       ...authErrors,
     },
   }),
   async (c) => {
-    const { isTrial, ...input } = c.req.valid('json');
+    const input = c.req.valid('json');
+    const { isTrial } = input;
     // 名单为空时不能往下走：recipients 传 null 会变成发给所有人
     if (isTrial && env.announcementTrialUserIds.length === 0) {
       throw serviceNotConfigured('没配试发账号，也没配管理员，不能试发');

@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 
-import { confirmCode, describeDraft, mapMedia, parseDraft } from './lib.mjs';
+import { confirmCode, contentCode, describeDraft, mapMedia, parseDraft } from './lib.mjs';
 
 const base = { type: 'greeting', texts: { 'zh-Hans': { title: '新年快乐' } } };
 const parse = (overrides = {}) => parseDraft(JSON.stringify({ ...base, ...overrides }));
@@ -38,6 +38,13 @@ describe('代发公告的草稿', () => {
     assert.notEqual(await confirmCode(parse({ id, media, gift: { points: 1 } }), path, ['cn', 'us']), code);
     writeFileSync(join(folder, 'a.mp4'), 'two');
     assert.notEqual(await confirmCode(parse({ id, media }), path, ['cn', 'us']), code);
+  });
+
+  it('试发后只有内容变了才要重新试发，改结束时间、最低版本、记下试发结果都不用', async () => {
+    const id = '7ffa0c47-05dd-4f53-926e-7994f91dcba4';
+    const code = await contentCode(parse({ id }), 'draft.json');
+    assert.equal(await contentCode(parse({ id, endsAt: '2027-01-04T00:00:00Z', minVersion: '1.8', trials: { dev: { id, code } } }), 'draft.json'), code);
+    assert.notEqual(await contentCode(parse({ id, gift: { points: 1 } }), 'draft.json'), code);
   });
 
   it('视频换成传好的地址，没有深色时为 null', async () => {

@@ -540,6 +540,8 @@ export const announcements = yadoHubSchema.table(
     /** 最低 App 版本；为空表示所有版本 */
     minVersion: text('min_version'),
     audience: text('audience', { enum: ANNOUNCEMENT_AUDIENCES }).notNull(),
+    /** 是不是试发：只发给用户自己的账号看效果，正式发布前必须先有一条内容一样的 */
+    isTrial: boolean('is_trial').notNull().default(false),
     /** 结束时刻；为空表示一直有效，直到停用 */
     endsAt: timestamp('ends_at', { withTimezone: true }),
     /** 没登录的人看到的次数；同一个人换设备会重复算，只是大概 */

@@ -1,0 +1,1 @@
+ALTER TABLE "yado_hub"."announcements" ADD COLUMN "is_trial" boolean DEFAULT false NOT NULL;
