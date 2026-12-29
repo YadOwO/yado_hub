@@ -21,7 +21,7 @@ import {
   AnnouncementDraftSchema,
   AnnouncementParamsSchema,
   PublisherAnnouncementSchema,
-  SaveAnnouncementDraftSchema,
+  PublisherSaveAnnouncementDraftSchema,
 } from './schemas.js';
 import { getAdminAnnouncement, listAdminAnnouncements, publishAnnouncement, stopAnnouncement } from './service.js';
 
@@ -131,15 +131,18 @@ app.openapi(
     description: '没有就新建，有就整份换掉。允许没写完；发布时用同一个 ID。',
     middleware: [requireAnnouncementPublisher] as const,
     security: [{ Bearer: [] }],
-    request: { params: IdParamsSchema, body: { required: true, content: { 'application/json': { schema: SaveAnnouncementDraftSchema } } } },
+    request: { params: IdParamsSchema, body: { required: true, content: { 'application/json': { schema: PublisherSaveAnnouncementDraftSchema } } } },
     responses: {
       200: { description: '已存好', content: { 'application/json': { schema: AnnouncementDraftSchema } } },
       400: jsonError('参数校验失败'),
-      409: jsonError('已经发布过、用户改过 agent 不能再改，或草稿太多，code 为 ANNOUNCEMENT_DRAFT_CONFLICT'),
+      409: jsonError('已经发布过、用户改过而 seenUpdatedAt 对不上，或草稿太多，code 为 ANNOUNCEMENT_DRAFT_CONFLICT'),
       ...authErrors,
     },
   }),
-  async (c) => c.json(await saveDraft(c.req.valid('param').id.toLowerCase(), c.req.valid('json'), agentAuthor(c.get('machineId'))), 200),
+  async (c) => {
+    const { seenUpdatedAt, ...content } = c.req.valid('json');
+    return c.json(await saveDraft(c.req.valid('param').id.toLowerCase(), content, agentAuthor(c.get('machineId')), seenUpdatedAt), 200);
+  },
 );
 
 app.openapi(

@@ -162,7 +162,7 @@ agent 代发公告用（单独的机器凭证，不是 Logto 登录，见下文�
 | GET | `/v1/announcement-publisher?product=&limit=&before=` | 公告列表，只有总数 |
 | POST | `/v1/announcement-publisher` | 代发：发给所有人，或试发给用户自己的账号（`isTrial`） |
 | GET | `/v1/announcement-publisher/drafts?product=` | 公告草稿 |
-| POST | `/v1/announcement-publisher/drafts/{id}` | 存公告草稿；用户改过的、已发布的不能覆盖（409） |
+| POST | `/v1/announcement-publisher/drafts/{id}` | 存公告草稿；用户改过的要带 `seenUpdatedAt`（看到的那一版的时间），对不上或已发布的返回 409 |
 | POST | `/v1/announcement-publisher/media?product=` | 传公告的视频或静态图 |
 | GET | `/v1/announcement-publisher/{id}` | 一条公告和它的总数 |
 | POST | `/v1/announcement-publisher/{id}/stop` | 停用公告，管理员发的也能停 |

@@ -253,7 +253,7 @@ describe('公告（连数据库）', { skip: shouldSkip ? '没设 TEST_DATABASE_
     }
   });
 
-  it('草稿：agent 能存能改，不受礼物上限限制；用户改过、发布过之后不能再覆盖；没有管理员登录进不了管理端的草稿', async () => {
+  it('草稿：agent 能存能改，不受礼物上限限制；用户改过的要带上看到的那一版才能改，发布过之后不能再存；没有管理员登录进不了管理端的草稿', async () => {
     const id = randomUUID();
     const content = {
       product: 'yadoa', type: 'greeting', targets: ['cn', 'us'], texts: { 'zh-Hans': { title: '', body: null } }, media: null,
@@ -269,6 +269,15 @@ describe('公告（连数据库）', { skip: shouldSkip ? '没设 TEST_DATABASE_
     assert.equal((await asPublisher(publisherTokens.other, `/drafts/${id}`, content)).status, 409);
     assert.equal((await find())?.texts['zh-Hans']?.title, '用户改的');
     assert.equal((await find())?.isByAgent, true);
+    // 看过之后用户又改了一次，旧的那一版不算数
+    const stale = (await find())?.updatedAt;
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    await saveDraft(id, { ...content, targets: ['cn'], texts: { 'zh-Hans': { title: '用户又改的', body: null } } }, adminId);
+    assert.equal((await asPublisher(publisherTokens.other, `/drafts/${id}`, { ...content, seenUpdatedAt: stale })).status, 409);
+    assert.equal((await find())?.texts['zh-Hans']?.title, '用户又改的');
+    const seen = { ...content, texts: { 'zh-Hans': { title: 'agent 再改的', body: null } }, seenUpdatedAt: (await find())?.updatedAt };
+    assert.equal((await asPublisher(publisherTokens.other, `/drafts/${id}`, seen)).status, 200);
+    assert.equal((await find())?.texts['zh-Hans']?.title, 'agent 再改的');
     await publish({ id, recipients: [randomUUID()] });
     await deleteDraft(id);
     await deleteDraft(id);
