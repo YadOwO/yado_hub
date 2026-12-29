@@ -2,6 +2,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { dirname, extname, resolve } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 
 /** 语言代号和名字；没填繁体时用户看到简体，没填英文时英文用户看不到这条 */
 const LANGUAGES = { 'zh-Hans': '简体', 'zh-Hant': '繁体', en: '英文' };
@@ -14,6 +15,9 @@ const CONTENT_TYPES = { '.mp4': 'video/mp4', '.png': 'image/png', '.jpg': 'image
 
 /** 草稿里能写的字段；写错名字时直接报错，免得漏发了礼物或结束时间还不知道 */
 const FIELDS = ['id', 'product', 'type', 'minVersion', 'endsAt', 'texts', 'media', 'action', 'gift', 'trials'];
+
+/** 一条公告里由发布的人决定的内容；ID、统计、是不是试发这些不算 */
+const CONTENT_KEYS = ['type', 'texts', 'media', 'action', 'gift', 'minVersion', 'endsAt'];
 
 /** 出错时给人看的一句话 */
 export class AnnounceError extends Error {}
@@ -106,6 +110,11 @@ export async function confirmCode(draft, draftPath, targets) {
 /** 用户看到的内容算出来的码：试发后变了就要重新试发。结束时间、最低版本和发到哪不影响弹窗的样子，不算在内 */
 export function contentCode(draft, draftPath) {
   return confirmCode({ ...draft, endsAt: null, minVersion: null }, draftPath, []);
+}
+
+/** 服务器返回的公告是不是要发的那份；同一 ID 重发时服务器返回旧的那条、也不报错，只能靠比内容发现 */
+export function isSameAnnouncement(sent, expected) {
+  return CONTENT_KEYS.every((key) => isDeepStrictEqual(sent[key], expected[key]));
 }
 
 /** 时刻同时写北京时间和美西时间，用户在美西、用户群多在大陆 */

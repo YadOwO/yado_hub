@@ -10,7 +10,7 @@ import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { parseArgs } from 'node:util';
 
-import { AnnounceError, confirmCode, contentCode, describeDraft, describeSent, formatTime, mapMedia, parseDraft, readMediaFile } from './lib.mjs';
+import { AnnounceError, confirmCode, contentCode, describeDraft, describeSent, formatTime, isSameAnnouncement, mapMedia, parseDraft, readMediaFile } from './lib.mjs';
 
 /** 能发的服务器；写死地址，凭证不会发到别处 */
 const SERVERS = {
@@ -105,17 +105,6 @@ async function saveDraft(targets, draft, draftPath) {
     method: 'POST',
     json: { ...content, targets: targets.map(serverId), trialIds: {}, media: draft.media === null ? null : media },
   });
-}
-
-/** 把一条公告发到一台服务器 */
-async function send(target, body) {
-  const sent = await call(target, '', { method: 'POST', json: body });
-  // 同一 ID 重发时服务器返回原来那条，内容不会变；对不上说明这份草稿改过，用户看到的还是旧的
-  const isSame = Object.entries(body.texts).every(([key, text]) => sent.texts[key]?.title === text.title && (sent.texts[key]?.body ?? null) === text.body);
-  if (!isSame) {
-    throw new AnnounceError(`${SERVERS[target].name}早就用这个 ID 发过另一份内容，这次没有生效。删掉草稿里的 id 再重新 check`);
-  }
-  return sent;
 }
 
 /** 挨台执行，一台失败不影响下一台；有失败时退出码为 1 */
@@ -219,7 +208,7 @@ async function main() {
     return forEachTarget(targets, async (target) => {
       const media = await uploadMedia(target, draft, subject);
       // 每次试发都是新的一条，不占正式那条的 ID；一天后由服务器结束
-      const sent = await send(target, { ...draft, id: randomUUID(), media, isTrial: true });
+      const sent = await call(target, '', { method: 'POST', json: { ...draft, id: randomUUID(), media, isTrial: true } });
       saveTrial(subject, target, { id: sent.id, code: tried });
       return describeSent(sent);
     });
@@ -235,8 +224,14 @@ async function main() {
   }
   return forEachTarget(targets, async (target) => {
     // 视频用试发时传的那份：服务器要求正式发的和试发的一模一样
-    const { media } = await call(target, `/${trials[target].id}`);
-    return describeSent(await send(target, { ...draft, media, isTrial: false, trialId: trials[target].id }));
+    const trial = await call(target, `/${trials[target].id}`);
+    const sent = await call(target, '', { method: 'POST', json: { ...draft, media: trial.media, isTrial: false, trialId: trials[target].id } });
+    // 同一 ID 重发时服务器返回原来那条，内容不会变；对不上说明这份草稿改过，用户看到的还是旧的。
+    // 和试发那条比，不和草稿比：服务器会去掉文字首尾的空白。最低版本和结束时间试发后可以改，以草稿为准
+    if (!isSameAnnouncement(sent, { ...trial, minVersion: draft.minVersion, endsAt: draft.endsAt })) {
+      throw new AnnounceError(`${SERVERS[target].name}早就用这个 ID 发过另一份内容，这次没有生效。要换成新内容，先 stop 旧的那条，再删掉草稿里的 id，重新 check、trial`);
+    }
+    return describeSent(sent);
   });
 }
 

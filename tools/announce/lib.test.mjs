@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 
-import { confirmCode, contentCode, describeDraft, mapMedia, parseDraft } from './lib.mjs';
+import { confirmCode, contentCode, describeDraft, isSameAnnouncement, mapMedia, parseDraft } from './lib.mjs';
 
 const base = { type: 'greeting', texts: { 'zh-Hans': { title: '新年快乐' } } };
 const parse = (overrides = {}) => parseDraft(JSON.stringify({ ...base, ...overrides }));
@@ -57,5 +57,48 @@ describe('代发公告的草稿', () => {
     assert.match(text, /60 点.*7 天会员/);
     assert.match(text, /英文用户看不到/);
     assert.match(text, /广州（线上），所有人/);
+  });
+});
+
+describe('服务器返回的是不是要发的那份', () => {
+  const clip = { videoUrl: 'https://x/a.mp4', imageUrl: 'https://x/a.png' };
+  const expected = {
+    type: 'greeting',
+    texts: { 'zh-Hans': { title: '新年快乐', body: null }, en: { title: 'Happy New Year', body: null } },
+    media: { 'zh-Hans': { light: clip, dark: null } },
+    action: null,
+    gift: { points: 60, pointsValidDays: 30, membershipDays: 0, allowsNewAccounts: false },
+    minVersion: '1.8',
+    endsAt: '2027-01-03T16:00:00.000Z',
+  };
+
+  it('字段先后不同也算一样', () => {
+    const sent = {
+      ...expected,
+      texts: { en: { body: null, title: 'Happy New Year' }, 'zh-Hans': { body: null, title: '新年快乐' } },
+      gift: { allowsNewAccounts: false, membershipDays: 0, pointsValidDays: 30, points: 60 },
+    };
+    assert.equal(isSameAnnouncement(sent, expected), true);
+  });
+
+  it('ID、统计、是不是试发这些不比', () => {
+    const sent = { ...expected, id: 'a', seq: 2, isTrial: false, audience: 'all', createdAt: '2027-01-01T00:00:00.000Z', stoppedAt: null, stats: { shown: 5 } };
+    const trial = { ...expected, id: 'b', seq: 1, isTrial: true, audience: 'users', createdAt: '2026-12-31T00:00:00.000Z', stoppedAt: '2027-01-01T00:00:00.000Z', stats: { shown: 1 } };
+    assert.equal(isSameAnnouncement(sent, trial), true);
+  });
+
+  it('类型、文字、视频、按钮、礼物、最低版本、结束时间，改了哪样都能发现', () => {
+    const changes = {
+      type: 'notice',
+      texts: { ...expected.texts, 'zh-Hans': { title: '新年快乐', body: '谢谢' } },
+      media: { 'zh-Hans': { light: { ...clip, videoUrl: 'https://x/b.mp4' }, dark: null } },
+      action: { kind: 'page', page: 'budget' },
+      gift: { ...expected.gift, points: 61 },
+      minVersion: null,
+      endsAt: '2027-01-04T16:00:00.000Z',
+    };
+    for (const [key, value] of Object.entries(changes)) {
+      assert.equal(isSameAnnouncement({ ...expected, [key]: value }, expected), false, key);
+    }
   });
 });
