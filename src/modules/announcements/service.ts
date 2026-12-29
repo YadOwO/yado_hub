@@ -99,7 +99,7 @@ function isAddressedTo(userId: string): SQL | undefined {
 /** 转成参与挑选的一条；内容坏掉的跳过并记日志，不影响别的公告 */
 function toCandidate(row: AnnouncementRow): ICandidate[] {
   try {
-    return [{ ...contentOf(row), id: row.id, type: row.type, minVersion: row.minVersion, createdAt: row.createdAt }];
+    return [{ ...contentOf(row), id: row.id, type: row.type, minVersion: row.minVersion, isTrial: row.isTrial, createdAt: row.createdAt }];
   } catch (error) {
     console.error(JSON.stringify({ event: 'announcement_content_invalid', id: row.id, error: errorName(error) }));
     return [];
