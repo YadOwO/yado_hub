@@ -6,7 +6,7 @@
 ```bash
 node tools/announce/announce.mjs check 草稿.json --to cn,us                    # 显示内容和确认码，不发送
 node tools/announce/announce.mjs draft 草稿.json --to cn,us                    # 存成管理端的草稿，由用户改、选人、发布
-node tools/announce/announce.mjs trial 草稿.json --to cn,us                    # 试发，只有管理员自己收得到，一天后结束
+node tools/announce/announce.mjs trial 草稿.json --to cn,us                    # 试发，只有用户自己收得到，一天后结束
 node tools/announce/announce.mjs publish 草稿.json --to cn,us --code <确认码>  # 发给所有人
 node tools/announce/announce.mjs list --to cn,us                               # 最近的公告和总数
 node tools/announce/announce.mjs stop <公告 ID> --to cn,us                     # 停用，不能恢复
@@ -42,7 +42,7 @@ node tools/announce/announce.mjs stop <公告 ID> --to cn,us                    
 
 ## 限制（由服务器执行）
 
-- 只能发给所有人，或试发给管理员自己；不能点名发给别的用户，也看不到用户名单。
+- 只能发给所有人，或试发给用户自己（服务器 `.env` 的 `ANNOUNCEMENT_TRIAL_USER_IDS`，没配时是管理员）；不能点名发给别的用户，也看不到用户名单。
 - 礼物最多 100 点、31 天会员，要写结束时间（最长 31 天），只给发布之前注册的账号。
 - 每台服务器 24 小时最多给所有人发 3 条，其中带礼物的 1 条；停用了也不退额度。超过的请用户在管理端发。
 
@@ -53,3 +53,7 @@ node tools/announce/announce.mjs stop <公告 ID> --to cn,us                    
 已经有凭证时只重新打印这一行。
 
 作废：删掉服务器 `.env` 里的那一项并重建容器。换新的：再删掉 `announce.json` 里的那一项，重新 `setup`。
+
+## 手机上什么时候弹
+
+打开 App 或从后台切回来约 2 秒后弹，一次最多一条。App 每 10 分钟才取一次公告，刚取过就要等，或者划掉重开。

@@ -28,7 +28,7 @@ const AGENT_NAME = 'claude-mac';
 const USAGE = `用法：
   announce.mjs setup <dev|cn|us>                                   生成这台服务器的凭证，打印要写进 .env 的一行（只有哈希）
   announce.mjs check <草稿.json> --to cn,us                        显示要发的内容和确认码，不发送
-  announce.mjs trial <草稿.json> --to cn,us                        试发：只有管理员自己的账号收得到
+  announce.mjs trial <草稿.json> --to cn,us                        试发：只有用户自己的账号收得到
   announce.mjs publish <草稿.json> --to cn,us --code <确认码>      发给所有人；确认码来自 check
   announce.mjs draft <草稿.json> --to cn,us                        存成管理端的草稿，由用户改、选发给谁、发布
   announce.mjs drafts --to us                                      管理端里还没发的草稿

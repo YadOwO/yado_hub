@@ -35,9 +35,12 @@ process.env.LOGTO_ISSUER = 'https://accounts.example.invalid/oidc';
 process.env.LOGTO_AUDIENCE = 'https://api.yado1225.top/hub';
 process.env.ACCOUNT_DELETION_SERVICES = `yado-ai=http://127.0.0.1:${port}`;
 process.env.ACCOUNT_DELETION_TOKENS = `yado-ai:${'x'.repeat(32)}`;
-/** 试发时的管理员账号 */
+/** 管理员账号 */
 const adminId = `admin-${randomUUID()}`;
 process.env.ADMIN_USER_IDS = adminId;
+/** 试发时收公告的账号，不是管理员 */
+const trialUserId = `trial-${randomUUID()}`;
+process.env.ANNOUNCEMENT_TRIAL_USER_IDS = trialUserId;
 /** 代发公告的凭证：测额度的和测其他的分开，互不占用 */
 const publisherTokens = { quota: 'quota-token', other: 'other-token' };
 /** agentd 的凭证，不能拿来代发 */
@@ -264,16 +267,18 @@ describe('公告（连数据库）', { skip: shouldSkip ? '没设 TEST_DATABASE_
     await service.stopAnnouncement(trialId, 'admin');
   });
 
-  it('代发试发：只有管理员收得到；能看总数、能停用，标明是 agent 发的', async () => {
+  it('代发试发：只有配好的试发账号收得到，管理员也收不到；能看总数、能停用，标明是 agent 发的', async () => {
     const body = draft({ isTrial: true, type: 'gift', gift: agentGift });
     const sent = await asPublisher(publisherTokens.other, '', body);
     assert.equal(sent.status, 200);
     const item = (await sent.json()) as { audience: string; recipientCount: number; isByAgent: boolean };
     assert.deepEqual([item.audience, item.recipientCount, item.isByAgent], ['users', 1, true]);
     assert.ok(!(await seenByGuest()).includes(body.id));
-    assert.ok(!(await seenBy(randomUUID())).includes(body.id));
+    assert.ok(!(await seenBy(adminId)).includes(body.id));
+    const { items } = await service.listReceipts(body.id, true, 10, undefined);
+    assert.deepEqual(items.map((row) => row.userId), [trialUserId]);
     const raw = await (await asPublisher(publisherTokens.other, `/${body.id}`)).text();
-    assert.ok(!raw.includes(adminId), '不能返回用户 ID');
+    assert.ok(!raw.includes(trialUserId), '不能返回用户 ID');
     assert.equal((await asPublisher(publisherTokens.other, `/${body.id}/stop`, {})).status, 200);
     assert.notEqual((await service.getAdminAnnouncement(body.id)).stoppedAt, null);
     const { id } = await publish({});
