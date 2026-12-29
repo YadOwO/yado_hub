@@ -13,14 +13,18 @@ import { serviceNotConfigured } from '../../shared/errors.js';
 import { createLogtoManagementClient } from '../../shared/logto-management.js';
 import { createApp, jsonError } from '../../shared/openapi.js';
 import { NextBeforeSchema, PageQuerySchema } from '../../shared/pagination.js';
+import { deleteDraft, listDrafts, saveDraft } from './drafts.js';
 import { MEDIA_DESCRIPTION, mediaBodyLimit, mediaResponses, storeRequestMedia } from './media-request.js';
 import { MAX_RESOLVE_ENTRIES, resolveUsers } from './recipients.js';
 import {
   AdminAnnouncementSchema,
+  AnnouncementDraftListSchema,
+  AnnouncementDraftSchema,
   AnnouncementParamsSchema,
   AnnouncementReceiptSchema,
   PublishAnnouncementSchema,
   ResolveUsersResultSchema,
+  SaveAnnouncementDraftSchema,
 } from './schemas.js';
 import {
   getAdminAnnouncement,
@@ -92,6 +96,62 @@ app.openapi(
     },
   }),
   async (c) => c.json(await publishAnnouncement(c.req.valid('json'), c.get('userId')), 200),
+);
+
+app.openapi(
+  createRoute({
+    method: 'get',
+    path: '/drafts',
+    tags: ['admin'],
+    summary: '公告草稿',
+    description: '最近改的在前，不分页。草稿只存在美国 hub（dev 存在 dev hub）。',
+    middleware: [requireAuth, requireAdmin] as const,
+    security: [{ Bearer: [] }],
+    request: { query: z.object({ product: ProductQuerySchema }) },
+    responses: {
+      200: { description: '草稿', content: { 'application/json': { schema: AnnouncementDraftListSchema } } },
+      ...authErrors,
+    },
+  }),
+  async (c) => c.json({ items: await listDrafts(c.req.valid('query').product) }, 200),
+);
+
+app.openapi(
+  createRoute({
+    method: 'post',
+    path: '/drafts/{id}',
+    tags: ['admin'],
+    summary: '存公告草稿',
+    description: '没有就新建，有就整份换掉。允许没写完；发布时用同一个 ID。',
+    middleware: [requireAuth, requireAdmin] as const,
+    security: [{ Bearer: [] }],
+    request: { params: IdParamsSchema, body: { required: true, content: { 'application/json': { schema: SaveAnnouncementDraftSchema } } } },
+    responses: {
+      200: { description: '已存好', content: { 'application/json': { schema: AnnouncementDraftSchema } } },
+      400: jsonError('参数校验失败'),
+      409: jsonError('已经发布过、用户改过 agent 不能再改，或草稿太多，code 为 ANNOUNCEMENT_DRAFT_CONFLICT'),
+      ...authErrors,
+    },
+  }),
+  async (c) => c.json(await saveDraft(c.req.valid('param').id.toLowerCase(), c.req.valid('json'), c.get('userId')), 200),
+);
+
+app.openapi(
+  createRoute({
+    method: 'post',
+    path: '/drafts/{id}/delete',
+    tags: ['admin'],
+    summary: '删公告草稿',
+    description: '发布成功后也调它。没有这份时也返回 204，可重复调用。',
+    middleware: [requireAuth, requireAdmin] as const,
+    security: [{ Bearer: [] }],
+    request: { params: IdParamsSchema },
+    responses: { 204: { description: '已删' }, ...authErrors },
+  }),
+  async (c) => {
+    await deleteDraft(c.req.valid('param').id);
+    return c.body(null, 204);
+  },
 );
 
 app.openapi(

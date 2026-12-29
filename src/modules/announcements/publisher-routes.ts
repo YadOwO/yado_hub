@@ -1,7 +1,7 @@
 /**
  * agent 代发公告的接口，挂在 /v1/announcement-publisher 下，每条都挂 requireAnnouncementPublisher（机器凭证，不是 Logto 登录）。
  *
- * 用户不想自己开管理端时，由 Mac 上的 agent 代发（命令行见 tools/announce）。权限只有发、停用、看总数：
+ * 用户不想自己开管理端时，由 Mac 上的 agent 代发，或写成草稿让用户在管理端发（命令行见 tools/announce）。权限只有存草稿、发、停用、看总数：
  * 不返回任何用户 ID，也不能点名发给别的用户；礼物有上限，发给所有人每天有额度。不要往这里加会返回用户资料的接口。
  */
 import { createRoute, z } from '@hono/zod-openapi';
@@ -12,9 +12,18 @@ import { requireAnnouncementPublisher } from '../../middleware/machine.js';
 import { serviceNotConfigured } from '../../shared/errors.js';
 import { createApp, jsonError } from '../../shared/openapi.js';
 import { NextBeforeSchema, PageQuerySchema } from '../../shared/pagination.js';
+import { agentAuthor } from './author.js';
+import { deleteDraft, listDrafts, saveDraft } from './drafts.js';
 import { MEDIA_DESCRIPTION, mediaBodyLimit, mediaResponses, storeRequestMedia } from './media-request.js';
-import { AdminAnnouncementSchema, AnnouncementParamsSchema, PublisherAnnouncementSchema } from './schemas.js';
-import { agentAuthor, getAdminAnnouncement, listAdminAnnouncements, publishAnnouncement, stopAnnouncement } from './service.js';
+import {
+  AdminAnnouncementSchema,
+  AnnouncementDraftListSchema,
+  AnnouncementDraftSchema,
+  AnnouncementParamsSchema,
+  PublisherAnnouncementSchema,
+  SaveAnnouncementDraftSchema,
+} from './schemas.js';
+import { getAdminAnnouncement, listAdminAnnouncements, publishAnnouncement, stopAnnouncement } from './service.js';
 
 /** 代发公告子应用 */
 const app = createApp();
@@ -85,8 +94,51 @@ app.openapi(
       throw serviceNotConfigured('没配管理员名单，不能试发');
     }
     const recipients = isTrial ? [...env.adminUserIds] : null;
-    return c.json(await publishAnnouncement({ ...input, recipients }, agentAuthor(c.get('machineId'))), 200);
+    const announcement = await publishAnnouncement({ ...input, recipients }, agentAuthor(c.get('machineId')));
+    if (!isTrial) {
+      // 先存过草稿、后来改成直接代发的：发出去了草稿就没用了
+      await deleteDraft(announcement.id);
+    }
+    return c.json(announcement, 200);
   },
+);
+
+app.openapi(
+  createRoute({
+    method: 'get',
+    path: '/drafts',
+    tags: ['announcement-publisher'],
+    summary: '公告草稿',
+    description: '最近改的在前，不分页。草稿只存在美国 hub（dev 存在 dev hub）。',
+    middleware: [requireAnnouncementPublisher] as const,
+    security: [{ Bearer: [] }],
+    request: { query: z.object({ product: ProductQuerySchema }) },
+    responses: {
+      200: { description: '草稿', content: { 'application/json': { schema: AnnouncementDraftListSchema } } },
+      ...authErrors,
+    },
+  }),
+  async (c) => c.json({ items: await listDrafts(c.req.valid('query').product) }, 200),
+);
+
+app.openapi(
+  createRoute({
+    method: 'post',
+    path: '/drafts/{id}',
+    tags: ['announcement-publisher'],
+    summary: '存公告草稿',
+    description: '没有就新建，有就整份换掉。允许没写完；发布时用同一个 ID。',
+    middleware: [requireAnnouncementPublisher] as const,
+    security: [{ Bearer: [] }],
+    request: { params: IdParamsSchema, body: { required: true, content: { 'application/json': { schema: SaveAnnouncementDraftSchema } } } },
+    responses: {
+      200: { description: '已存好', content: { 'application/json': { schema: AnnouncementDraftSchema } } },
+      400: jsonError('参数校验失败'),
+      409: jsonError('已经发布过、用户改过 agent 不能再改，或草稿太多，code 为 ANNOUNCEMENT_DRAFT_CONFLICT'),
+      ...authErrors,
+    },
+  }),
+  async (c) => c.json(await saveDraft(c.req.valid('param').id.toLowerCase(), c.req.valid('json'), agentAuthor(c.get('machineId'))), 200),
 );
 
 app.openapi(

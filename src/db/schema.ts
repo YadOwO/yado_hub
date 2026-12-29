@@ -565,6 +565,30 @@ export const announcements = yadoHubSchema.table(
   ],
 );
 
+/**
+ * 公告草稿：管理员或 agent 写了还没发的。只在美国 hub 存一份，发到哪台是草稿内容的一部分。
+ *
+ * 发布成功后由管理端删掉。不存点名发送的名单，草稿里没有用户数据，注销时不用管。
+ */
+export const announcementDrafts = yadoHubSchema.table(
+  'announcement_drafts',
+  {
+    /** 发布时就用这个 ID 当公告 ID，同一份草稿不会发出两条 */
+    id: uuid('id').primaryKey(),
+    /** 产品代号，见 config/products.ts */
+    product: text('product').notNull(),
+    /** 草稿内容，允许没写完；结构见 modules/announcements/schemas.ts，写入前已校验 */
+    content: jsonb('content').$type<unknown>().notNull(),
+    /** 谁建的：管理员的 Logto 用户 ID，或 `agent:<名字>` */
+    createdBy: text('created_by').notNull(),
+    /** 最后谁改的；用户改过后 agent 不能再覆盖 */
+    updatedBy: text('updated_by').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index('announcement_drafts_product_updated_idx').on(table.product, table.updatedAt)],
+);
+
 /** 只发给一部分人的公告，发给了谁；注销时按用户删 */
 export const announcementRecipients = yadoHubSchema.table(
   'announcement_recipients',
@@ -610,6 +634,9 @@ export const announcementReceipts = yadoHubSchema.table(
     check('announcement_receipts_action_check', sql`${table.action} is null or ${table.action} in ('primary', 'dismiss')`),
   ],
 );
+
+/** 公告草稿行 */
+export type AnnouncementDraftRow = typeof announcementDrafts.$inferSelect;
 
 /** 公告行 */
 export type AnnouncementRow = typeof announcements.$inferSelect;

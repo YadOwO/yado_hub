@@ -10,7 +10,7 @@ import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { parseArgs } from 'node:util';
 
-import { AnnounceError, confirmCode, describeDraft, describeSent, mapMedia, parseDraft, readMediaFile } from './lib.mjs';
+import { AnnounceError, confirmCode, describeDraft, describeSent, formatTime, mapMedia, parseDraft, readMediaFile } from './lib.mjs';
 
 /** 能发的服务器；写死地址，凭证不会发到别处 */
 const SERVERS = {
@@ -30,6 +30,8 @@ const USAGE = `用法：
   announce.mjs check <草稿.json> --to cn,us                        显示要发的内容和确认码，不发送
   announce.mjs trial <草稿.json> --to cn,us                        试发：只有管理员自己的账号收得到
   announce.mjs publish <草稿.json> --to cn,us --code <确认码>      发给所有人；确认码来自 check
+  announce.mjs draft <草稿.json> --to cn,us                        存成管理端的草稿，由用户改、选发给谁、发布
+  announce.mjs drafts --to us                                      管理端里还没发的草稿
   announce.mjs list --to cn [--limit 10]                           最近的公告和总数
   announce.mjs stop <公告 ID> --to cn,us                           停用，不能恢复`;
 
@@ -80,12 +82,34 @@ async function call(target, path, { method = 'GET', json, file } = {}) {
   return body;
 }
 
-/** 把草稿发到一台服务器：先传视频图片，再发 */
-async function send(target, draft, draftPath, overrides) {
-  const media = await mapMedia(draft.media, async (file) => {
+/** 把草稿里的视频图片传到一台服务器，返回请求里的 media */
+function uploadMedia(target, draft, draftPath) {
+  return mapMedia(draft.media, async (file) => {
     const { url } = await call(target, `/media?product=${draft.product}`, { method: 'POST', file: readMediaFile(draftPath, file) });
     return url;
   });
+}
+
+/** 存成管理端的草稿：视频图片每台各传一份，草稿只存一处（线上是美国 hub，dev 是 dev hub） */
+async function saveDraft(targets, draft, draftPath) {
+  // 管理端里 dev 的代号也是 us
+  const serverId = (target) => (target === 'dev' ? 'us' : target);
+  const media = {};
+  if (draft.media !== null) {
+    for (const target of targets) {
+      media[serverId(target)] = await uploadMedia(target, draft, draftPath);
+    }
+  }
+  const { id, ...content } = draft;
+  await call(targets.includes('dev') ? 'dev' : 'us', `/drafts/${id}`, {
+    method: 'POST',
+    json: { ...content, targets: targets.map(serverId), media: draft.media === null ? null : media },
+  });
+}
+
+/** 把草稿发到一台服务器：先传视频图片，再发 */
+async function send(target, draft, draftPath, overrides) {
+  const media = await uploadMedia(target, draft, draftPath);
   const body = { ...draft, media, ...overrides };
   const sent = await call(target, '', { method: 'POST', json: body });
   // 同一 ID 重发时服务器返回原来那条，内容不会变；对不上说明这份草稿改过，用户看到的还是旧的
@@ -153,7 +177,7 @@ async function main() {
   if (command === 'setup') {
     return setup(subject);
   }
-  if (!['check', 'trial', 'publish', 'list', 'stop'].includes(command)) {
+  if (!['check', 'draft', 'drafts', 'trial', 'publish', 'list', 'stop'].includes(command)) {
     throw new AnnounceError(USAGE);
   }
   const targets = parseTargets(values.to);
@@ -163,6 +187,11 @@ async function main() {
       return items.length === 0 ? '还没有公告' : `\n${items.map((item) => describeSent(item)).join('\n')}`;
     });
   }
+  if (command === 'drafts') {
+    const { items } = await call(targets.includes('dev') ? 'dev' : 'us', '/drafts?product=yadoa');
+    console.log(items.length === 0 ? '没有草稿' : items.map((item) => `${item.id}  ${item.isByAgent ? 'Agent 写的' : '用户写的'}「${item.texts['zh-Hans']?.title || '没写标题'}」 ${formatTime(item.updatedAt)}改`).join('\n'));
+    return;
+  }
   if (command === 'stop') {
     if (!/^[0-9a-f-]{36}$/i.test(subject ?? '')) {
       throw new AnnounceError('要写公告 ID');
@@ -170,6 +199,12 @@ async function main() {
     return forEachTarget(targets, async (target) => describeSent(await call(target, `/${subject}/stop`, { method: 'POST' })));
   }
   const draft = loadDraft(subject);
+  if (command === 'draft') {
+    await saveDraft(targets, draft, subject);
+    const host = targets.includes('dev') ? 'dev-console' : 'console';
+    console.log(`${describeDraft(draft, [])}\n✓ 已存成草稿：https://${host}.yado1225.top/announcements`);
+    return;
+  }
   const code = await confirmCode(draft, subject, targets);
   if (command === 'check') {
     console.log(`${describeDraft(draft, targets.map((target) => SERVERS[target].name))}\n确认码：${code}`);
