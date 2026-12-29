@@ -29,7 +29,7 @@ import { isUserDeleted } from '../../shared/deleted-users.js';
 import { accountDeleted, messageIdConflict, notFound, ticketNotLatest } from '../../shared/errors.js';
 import { type IPage, toPage } from '../../shared/pagination.js';
 import { deleteUserFeedback, type IUserFeedbackDeletionOps } from './account-deletion.js';
-import { attachImages, type IMessageWithImages, loadImages, lockUserFeedback } from './images.js';
+import { attachImages, type IMessageWithImages, loadImages, lockUserFeedback, storeImage } from './images.js';
 import { notifyNewFeedback, shouldNotifyFeedback } from './notify.js';
 import type { AdminTicketListQuery } from './schemas.js';
 
@@ -43,7 +43,7 @@ export interface INewMessage {
   clientInfo: IFeedbackClientInfo | null;
   /** 用户勾选后附带的 MetricKit 诊断；没有附带或管理员消息为 null */
   diagnostics: IFeedbackDiagnostic[] | null;
-  /** 已经传好的图片 ID（小写），按显示顺序；管理员消息为空数组 */
+  /** 已经传好的图片 ID（小写），按显示顺序；没有时是空数组 */
   imageIds: readonly string[];
 }
 
@@ -191,6 +191,28 @@ async function appendMessage(
   return { message: inserted, isNew: true };
 }
 
+/**
+ * 追加一条消息并挂上它的图片，返回带图片的消息；重发时图片已经挂在这条消息上，不再挂。
+ *
+ * 要在已锁住的对话中调用。
+ */
+async function appendMessageWithImages(
+  tx: DbTransaction,
+  conversation: Pick<FeedbackConversationRow, 'id' | 'product' | 'userId'>,
+  sender: FeedbackSender,
+  message: INewMessage,
+): Promise<{ message: IMessageWithImages; isNew: boolean }> {
+  const { message: saved, isNew } = await appendMessage(tx, conversation.id, sender, message);
+  if (isNew) {
+    await attachImages(tx, saved.id, { product: conversation.product, userId: conversation.userId }, message.imageIds);
+  }
+  const [result] = await loadImages(tx, [saved]);
+  if (result === undefined) {
+    throw new Error('保存消息后未返回结果');
+  }
+  return { message: result, isNew };
+}
+
 /** 同一对话里紧挨着这条消息的上一条；它是第一条时返回 undefined */
 async function findPreviousMessage(
   tx: DbTransaction,
@@ -247,16 +269,13 @@ export async function sendUserMessage(
     if (conversation === undefined) {
       throw new Error('创建反馈对话后未查到');
     }
-    const { message: saved, isNew } = await appendMessage(tx, conversation.id, 'user', message);
-    // 重发时图片已经挂在这条消息上了
-    if (isNew) {
-      await attachImages(tx, saved.id, { product, userId }, message.imageIds);
-    }
-    const [result] = await loadImages(tx, [saved]);
-    if (result === undefined) {
-      throw new Error('保存消息后未返回结果');
-    }
-    return { result, shouldNotify: isNew && shouldNotifyFeedback(saved, await findPreviousMessage(tx, saved)) };
+    const { message: result, isNew } = await appendMessageWithImages(
+      tx,
+      { id: conversation.id, product, userId },
+      'user',
+      message,
+    );
+    return { result, shouldNotify: isNew && shouldNotifyFeedback(result, await findPreviousMessage(tx, result)) };
   });
   if (shouldNotify) {
     // 事务提交后再推，也不等它：Bark 慢或挂了都不能拖住用户发消息
@@ -363,19 +382,41 @@ export async function listAdminMessages(
   return listConversationMessages(conversationId, before, limit);
 }
 
+/**
+ * 管理员传一张图片，之后随回复发出；归属是对话的用户。
+ *
+ * @param imageId 客户端生成的图片 ID，已转成小写
+ * @throws 404 对话不存在；其余同 storeImage
+ */
+export async function storeAdminImage(conversationId: string, imageId: string, jpeg: Uint8Array): Promise<void> {
+  const [conversation] = await db
+    .select({ product: feedbackConversations.product, userId: feedbackConversations.userId })
+    .from(feedbackConversations)
+    .where(eq(feedbackConversations.id, conversationId))
+    .limit(1);
+  if (conversation === undefined) {
+    throw notFound('对话不存在');
+  }
+  await storeImage(conversation, imageId, jpeg);
+}
+
 /** 管理员回复，归入对话最新一单，不改变状态 */
 export async function sendAdminMessage(conversationId: string, message: INewMessage): Promise<IMessageWithImages> {
   return db.transaction(async (tx) => {
     const [conversation] = await tx
-      .select({ id: feedbackConversations.id })
+      .select({
+        id: feedbackConversations.id,
+        product: feedbackConversations.product,
+        userId: feedbackConversations.userId,
+      })
       .from(feedbackConversations)
       .where(eq(feedbackConversations.id, conversationId))
       .for('update');
     if (conversation === undefined) {
       throw notFound('对话不存在');
     }
-    const { message: saved } = await appendMessage(tx, conversation.id, 'admin', message);
-    return { ...saved, images: [] };
+    const { message: saved } = await appendMessageWithImages(tx, conversation, 'admin', message);
+    return saved;
   });
 }
 

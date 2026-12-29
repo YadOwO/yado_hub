@@ -176,4 +176,57 @@ describe('反馈图片（连数据库）', { skip: shouldSkip ? '没设 TEST_DAT
     assert.equal(textOnly.hasText, true);
     assert.deepEqual(textOnly.images, []);
   });
+
+  it('管理员回复带图片：用户读得到，别人读不到，重发不重复，注销一起删', async () => {
+    const [userId, other] = [randomUUID(), randomUUID()];
+    const { conversationId } = await send(userId, [], '怎么导出');
+    const { conversationId: otherConversationId } = await send(other, [], '别人的对话');
+    const base = `/v1/admin/feedback/conversations/${conversationId}`;
+    const put = (conversation: string, id: string, body: Uint8Array<ArrayBuffer>) =>
+      app.request(`/v1/admin/feedback/conversations/${conversation}/images/${id}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'image/jpeg' },
+        body,
+      });
+    const reply = (body: object, conversation = base) =>
+      app.request(`${conversation}/messages`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: randomUUID(), content: '', ...body }),
+      });
+    const id = randomUUID();
+
+    assert.equal((await put(randomUUID(), id, jpeg)).status, 404);
+    assert.equal((await put(conversationId, id, Uint8Array.from([1, 2, 3]))).status, 400);
+    assert.equal((await put(conversationId, id, new Uint8Array(1_048_577))).status, 413);
+    assert.equal((await put(conversationId, id.toUpperCase(), jpeg)).status, 204);
+    assert.equal((await put(conversationId, id, jpeg)).status, 204);
+
+    assert.equal((await reply({})).status, 400);
+    assert.equal((await reply({ imageIds: [randomUUID()] })).status, 409);
+    // 传给这个用户的图片，不能发到另一个人的对话里
+    assert.equal((await reply({ imageIds: [id] }, `/v1/admin/feedback/conversations/${otherConversationId}`)).status, 409);
+
+    const messageId = randomUUID();
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const sent = await reply({ id: messageId, imageIds: [id] });
+      assert.equal(sent.status, 200);
+      const message: unknown = await sent.json();
+      assert.ok(typeof message === 'object' && message !== null && 'sender' in message && 'hasText' in message && 'images' in message);
+      assert.equal(message.sender, 'admin');
+      assert.equal(message.hasText, false);
+      assert.deepEqual(message.images, [{ id, width: 3, height: 5, isExpired: false }]);
+    }
+
+    const page = await service.listUserMessages('yadoa', userId, undefined, 30);
+    assert.equal(page.items.length, 2);
+    assert.deepEqual(page.items[0]?.images.map((image) => image.id), [id]);
+    assert.equal(await service.countUserUnread('yadoa', userId), 1);
+    assert.deepEqual(new Uint8Array(await images.readImage(id, ownerOf(userId))), jpeg);
+    await assert.rejects(images.readImage(id, ownerOf(other)), hasCode('NOT_FOUND'));
+
+    await markUserDeleted(userId);
+    await service.deleteUserFeedbackData(userId);
+    assert.equal(await rowOf(id), undefined);
+  });
 });
