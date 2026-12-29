@@ -32,7 +32,7 @@ src/
 ├── middleware/
 │   ├── auth.ts                 Logto JWT 校验，拒绝注销名单里的用户
 │   ├── admin.ts                管理员校验（ADMIN_USER_IDS）
-│   ├── machine.ts              agentd 的机器凭证校验（AGENT_MACHINE_TOKENS）
+│   ├── machine.ts              机器凭证校验：agentd（AGENT_MACHINE_TOKENS）、代发公告（ANNOUNCEMENT_PUBLISHER_TOKENS）
 │   └── rate-limit.ts           按用户限流
 ├── shared/                     统一错误、OpenAPIHono 工厂、注销名单读写、Logto JWKS 验签、Logto Management API 客户端、
 │                               对象存储的公共部分（object-storage.ts）、阿里云 OSS 的 V4 签名与请求（oss.ts）、
@@ -59,6 +59,7 @@ src/
     │   ├── service.ts          发布、停用、记谁看了点了什么、领礼物、统计
     │   ├── schemas.ts          请求与响应契约
     │   ├── routes.ts           用户端路由
+    │   ├── publisher-routes.ts agent 代发：/v1/announcement-publisher/...
     │   └── admin-routes.ts     管理端：/v1/admin/announcements/...
     ├── profile/                个人资料 /v1/profile：换头像、改昵称，广州先过内容审核
     │   ├── avatar.ts           换头像（存对象存储 → 审核 → 写 Logto → 删旧头像）、注销时删头像（不依赖数据库与环境变量，可单独测试）
@@ -153,6 +154,16 @@ pnpm run dev
 | POST | `/v1/admin/agents/commands` | 给 Mac 发指令（白名单：新建 / 修改 / 删除实例、立即运行、取消、改全局设置、处理待办、立即同步、作废 / 恢复经验） |
 | GET | `/v1/admin/agents/commands/{id}` | 查指令结果 |
 
+agent 代发公告用（单独的机器凭证，不是 Logto 登录，见下文「公告」）：
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/v1/announcement-publisher?product=&limit=&before=` | 公告列表，只有总数 |
+| POST | `/v1/announcement-publisher` | 代发：发给所有人，或试发给管理员自己（`isTrial`） |
+| POST | `/v1/announcement-publisher/media?product=` | 传公告的视频或静态图 |
+| GET | `/v1/announcement-publisher/{id}` | 一条公告和它的总数 |
+| POST | `/v1/announcement-publisher/{id}/stop` | 停用公告，管理员发的也能停 |
+
 agentd 用（机器凭证，不是 Logto 登录）：
 
 | 方法 | 路径 | 说明 |
@@ -198,6 +209,8 @@ agentd 用（机器凭证，不是 Logto 登录）：
 - **礼物**：hub 判断能不能领，再调 yado_ai 的 `POST /internal/v1/users/{userId}/gifts` 入账（复用 `ACCOUNT_DELETION_SERVICES` 里 `yado-ai` 的地址
   和凭证），同一用户同一公告只入账一次。默认只给发布之前注册的账号，防止反复注册新账号来领。
   送的会员只有会员功能，不带每月点数，要送点数单独填；领的人正有订阅时天数先存着，订阅结束后接上，次数不限（规则在 yado_ai 的 `docs/ai-billing-design.md`「公告送的会员」）。
+- **agent 代发**：用户让 Mac 上的 agent 发公告时用 `tools/announce`（用法见它的 README），凭证的 sha256 配在 `ANNOUNCEMENT_PUBLISHER_TOKENS`，
+  发布人记成 `agent:<名字>`。看不到用户名单，不能点名发给别的用户；礼物最多 100 点、31 天会员，每台 24 小时最多给所有人发 3 条、其中带礼物的 1 条。
 - **视频和静态图**：存进头像同一个桶的 `{环境}/announcements/{产品}/`，公开读；没配头像存储时返回 503，只能发不带视频的公告。
 
 ## 注销账号

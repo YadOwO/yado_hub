@@ -25,6 +25,7 @@ import {
   giftClaimFailed,
   notFound,
   serviceNotConfigured,
+  tooManyRequests,
 } from '../../shared/errors.js';
 import { createLogtoManagementClient } from '../../shared/logto-management.js';
 import { openObjectStore } from '../../shared/open-store.js';
@@ -57,6 +58,20 @@ const ANNOUNCEMENTS_LOCK_SCOPE = 'announcements_user';
 
 /** 发布新功能时全局排队用的锁，避免同时发两条把「一个版本一条」绕过去 */
 const PUBLISH_LOCK = 'announcements_publish';
+
+/** agent 代发时记在 created_by、stopped_by 里的前缀；Logto 用户 ID 里没有冒号，不会混 */
+const AGENT_PREFIX = 'agent:';
+
+/** 同一个 agent 连续 24 小时最多发几条给所有人的公告；试发不算 */
+const PUBLISHER_DAILY_LIMIT = 3;
+
+/** 其中带礼物的最多几条 */
+const PUBLISHER_DAILY_GIFT_LIMIT = 1;
+
+/** agent 名字对应的发布人标识 */
+export function agentAuthor(name: string): string {
+  return AGENT_PREFIX + name;
+}
 
 /** 查账号注册时间；没配 Logto M2M 凭证时为 null，这时只给老账号的礼物谁都领不了 */
 const lookupCreatedAt =
@@ -286,12 +301,33 @@ export function storeAnnouncementMedia(product: ProductCode, contentType: MediaC
   return uploadMedia(storage, openObjectStore(storage), product, contentType, body);
 }
 
+/** agent 代发给所有人前，看 24 小时内的额度用完没有。停用过的也算，免得靠反复停用绕过去 */
+async function assertPublisherQuota(tx: DbTransaction, author: string, hasGift: boolean, now: Date): Promise<void> {
+  const rows = await tx
+    .select({ gift: announcements.gift })
+    .from(announcements)
+    .where(
+      and(
+        eq(announcements.createdBy, author),
+        eq(announcements.audience, 'all'),
+        gt(announcements.createdAt, new Date(now.getTime() - 86_400_000)),
+      ),
+    );
+  if (rows.length >= PUBLISHER_DAILY_LIMIT) {
+    throw tooManyRequests(`24 小时内最多代发 ${PUBLISHER_DAILY_LIMIT} 条给所有人的公告`);
+  }
+  if (hasGift && rows.filter((row) => row.gift !== null).length >= PUBLISHER_DAILY_GIFT_LIMIT) {
+    throw tooManyRequests(`24 小时内最多代发 ${PUBLISHER_DAILY_GIFT_LIMIT} 条带礼物的公告`);
+  }
+}
+
 /**
  * 发布一条公告，立即生效。同一 ID 重发返回原来那条，不改内容。
  *
- * @throws 400 视频、图片不是自己传上来的，或结束时间已经过了；409 同一最低版本已有一条生效中的新功能
+ * @param author 发布人：管理员的 Logto 用户 ID，或 agentAuthor() 的结果（发给所有人时有每天的额度）
+ * @throws 400 视频、图片不是自己传上来的，或结束时间已经过了；409 同一最低版本已有一条生效中的新功能；429 agent 今天的额度用完了
  */
-export async function publishAnnouncement(input: PublishAnnouncement, adminId: string): Promise<AdminAnnouncementDTO> {
+export async function publishAnnouncement(input: PublishAnnouncement, author: string): Promise<AdminAnnouncementDTO> {
   const { id, product, type, minVersion, texts, media, action, gift } = input;
   const recipients = [...new Set(input.recipients ?? [])];
   const now = new Date();
@@ -304,6 +340,9 @@ export async function publishAnnouncement(input: PublishAnnouncement, adminId: s
     const endsAt = input.endsAt === null ? null : new Date(input.endsAt);
     if (endsAt !== null && endsAt <= now) {
       throw badRequest('结束时间已经过了');
+    }
+    if (input.recipients === null && author.startsWith(AGENT_PREFIX)) {
+      await assertPublisherQuota(tx, author, gift !== null, now);
     }
     const storage = env.avatarStorage;
     if (!isMediaOwned(media, storage === null ? null : mediaBaseUrl(storage, product))) {
@@ -339,21 +378,21 @@ export async function publishAnnouncement(input: PublishAnnouncement, adminId: s
       audience: input.recipients === null ? 'all' : 'users',
       endsAt,
       createdAt: now,
-      createdBy: adminId,
+      createdBy: author,
     });
     if (recipients.length > 0) {
       await tx.insert(announcementRecipients).values(recipients.map((userId) => ({ announcementId: id, userId })));
     }
-    console.log(JSON.stringify({ event: 'announcement_published', id, product, type, recipientCount: recipients.length, adminId }));
+    console.log(JSON.stringify({ event: 'announcement_published', id, product, type, recipientCount: recipients.length, author }));
   });
   return getAdminAnnouncement(id);
 }
 
 /** 停用一条公告，马上不再弹；可重复调用。已经弹出来的弹层收不回来，但礼物从这时起不能再领 */
-export async function stopAnnouncement(id: string, adminId: string): Promise<AdminAnnouncementDTO> {
+export async function stopAnnouncement(id: string, author: string): Promise<AdminAnnouncementDTO> {
   await db
     .update(announcements)
-    .set({ stoppedAt: new Date(), stoppedBy: adminId })
+    .set({ stoppedAt: new Date(), stoppedBy: author })
     .where(and(eq(announcements.id, id), isNull(announcements.stoppedAt)));
   return getAdminAnnouncement(id);
 }
@@ -394,6 +433,7 @@ async function toAdminDTOs(rows: readonly AnnouncementRow[]): Promise<AdminAnnou
       audience: row.audience,
       recipientCount: recipientStats.find((item) => item.id === row.id)?.total ?? 0,
       createdAt: row.createdAt.toISOString(),
+      isByAgent: row.createdBy.startsWith(AGENT_PREFIX),
       endsAt: row.endsAt?.toISOString() ?? null,
       stoppedAt: row.stoppedAt?.toISOString() ?? null,
       stats: {

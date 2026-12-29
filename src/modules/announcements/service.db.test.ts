@@ -5,7 +5,7 @@
  * 测试会先执行全部迁移，**不要指向 dev 或线上的库**。点数服务用本机的假服务代替。每个用例用新的 ID，不清表。
  */
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
 import { after, before, describe, it } from 'node:test';
 
@@ -35,6 +35,18 @@ process.env.LOGTO_ISSUER = 'https://accounts.example.invalid/oidc';
 process.env.LOGTO_AUDIENCE = 'https://api.yado1225.top/hub';
 process.env.ACCOUNT_DELETION_SERVICES = `yado-ai=http://127.0.0.1:${port}`;
 process.env.ACCOUNT_DELETION_TOKENS = `yado-ai:${'x'.repeat(32)}`;
+/** 试发时的管理员账号 */
+const adminId = `admin-${randomUUID()}`;
+process.env.ADMIN_USER_IDS = adminId;
+/** 代发公告的凭证：测额度的和测其他的分开，互不占用 */
+const publisherTokens = { quota: 'quota-token', other: 'other-token' };
+/** agentd 的凭证，不能拿来代发 */
+const machineToken = 'machine-token';
+const sha256 = (value: string) => createHash('sha256').update(value).digest('hex');
+/** 每次运行用新名字，测试库重复用时不会被上次的额度影响 */
+const runId = randomUUID().slice(0, 8);
+process.env.ANNOUNCEMENT_PUBLISHER_TOKENS = `quota-${runId}:${sha256(publisherTokens.quota)},other-${runId}:${sha256(publisherTokens.other)}`;
+process.env.AGENT_MACHINE_TOKENS = `m5-mac:${sha256(machineToken)}`;
 
 const { db, closeDb } = await import('../../db/index.js');
 const { migrateTestDatabase } = await import('../../db/test-migrate.js');
@@ -179,5 +191,87 @@ describe('公告（连数据库）', { skip: shouldSkip ? '没设 TEST_DATABASE_
     ] as const) {
       assert.equal((await app.request(path, init)).status, 401, path);
     }
+  });
+
+  /** 用代发凭证调接口 */
+  const asPublisher = (token: string, path: string, body?: unknown) =>
+    app.request(`/v1/announcement-publisher${path}`, {
+      method: body === undefined ? 'GET' : 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+  /** 代发的请求体，默认是发给所有人的通知 */
+  const draft = (overrides: object = {}) => ({
+    id: randomUUID(), product: 'yadoa', type: 'notice', minVersion: null, endsAt: null, isTrial: false,
+    texts: { 'zh-Hans': { title: '标题', body: '正文' } }, media: null, action: null, gift: null, ...overrides,
+  });
+  /** 代发能送的礼物 */
+  const agentGift = { points: 60, pointsValidDays: 30, membershipDays: 7, allowsNewAccounts: false };
+  const inDays = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString();
+
+  it('代发：没凭证、agentd 的凭证都不行；代发的凭证也进不了管理端和 agentd 接口', async () => {
+    const id = randomUUID();
+    for (const [path, body] of [['?product=yadoa', undefined], ['', draft()], ['/media?product=yadoa', {}], [`/${id}`, undefined], [`/${id}/stop`, {}]] as const) {
+      assert.equal((await asPublisher('', path, body)).status, 401, path);
+      assert.equal((await asPublisher(machineToken, path, body)).status, 401, path);
+    }
+    const headers = { Authorization: `Bearer ${publisherTokens.other}` };
+    for (const path of ['/v1/agents/check', '/v1/admin/announcements?product=yadoa', `/v1/admin/announcements/${id}/receipts`, '/v1/announcements/yadoa/mine?version=1.8&language=zh-Hans']) {
+      assert.equal((await app.request(path, { headers })).status, 401, path);
+    }
+  });
+
+  it('代发试发：只有管理员收得到；能看总数、能停用，标明是 agent 发的', async () => {
+    const body = draft({ isTrial: true, type: 'gift', gift: agentGift });
+    const sent = await asPublisher(publisherTokens.other, '', body);
+    assert.equal(sent.status, 200);
+    const item = (await sent.json()) as { audience: string; recipientCount: number; isByAgent: boolean };
+    assert.deepEqual([item.audience, item.recipientCount, item.isByAgent], ['users', 1, true]);
+    assert.ok(!(await seenByGuest()).includes(body.id));
+    assert.ok(!(await seenBy(randomUUID())).includes(body.id));
+    const raw = await (await asPublisher(publisherTokens.other, `/${body.id}`)).text();
+    assert.ok(!raw.includes(adminId), '不能返回用户 ID');
+    assert.equal((await asPublisher(publisherTokens.other, `/${body.id}/stop`, {})).status, 200);
+    assert.notEqual((await service.getAdminAnnouncement(body.id)).stoppedAt, null);
+    const { id } = await publish({});
+    assert.equal((await service.getAdminAnnouncement(id)).isByAgent, false);
+    assert.equal((await asPublisher(publisherTokens.other, `/${id}/stop`, {})).status, 200);
+  });
+
+  it('代发的礼物有上限，发给所有人的要有结束时间；带 recipients 也不会点名', async () => {
+    for (const wrong of [
+      { gift: { ...agentGift, points: 101 }, endsAt: inDays(7) },
+      { gift: { ...agentGift, membershipDays: 32 }, endsAt: inDays(7) },
+      { gift: { ...agentGift, allowsNewAccounts: true }, endsAt: inDays(7) },
+      { gift: agentGift, endsAt: null },
+      { gift: agentGift, endsAt: inDays(40) },
+      { gift: { ...agentGift, points: 101 }, isTrial: true },
+    ]) {
+      assert.equal((await asPublisher(publisherTokens.other, '', draft({ type: 'gift', ...wrong }))).status, 400, JSON.stringify(wrong));
+    }
+    const target = randomUUID();
+    const body = draft({ isTrial: true, recipients: [target] });
+    assert.equal((await asPublisher(publisherTokens.other, '', body)).status, 200);
+    assert.ok(!(await seenBy(target)).includes(body.id));
+    await service.stopAnnouncement(body.id, 'admin');
+  });
+
+  it('代发额度：24 小时给所有人最多 3 条、带礼物 1 条；重发同一条和试发不占额度，停用不退额度', async () => {
+    const send = async (overrides: object = {}) => {
+      const body = draft(overrides);
+      const { status } = await asPublisher(publisherTokens.quota, '', body);
+      if (status === 200) {
+        await service.stopAnnouncement(body.id, 'admin');
+      }
+      return { body, status };
+    };
+    const first = await send({ type: 'gift', gift: agentGift, endsAt: inDays(7) });
+    assert.equal(first.status, 200);
+    assert.equal((await send({ type: 'gift', gift: agentGift, endsAt: inDays(7) })).status, 429);
+    assert.equal((await send()).status, 200);
+    assert.equal((await send()).status, 200);
+    assert.equal((await send()).status, 429);
+    assert.equal((await asPublisher(publisherTokens.quota, '', first.body)).status, 200);
+    assert.equal((await send({ isTrial: true })).status, 200);
   });
 });
