@@ -9,6 +9,7 @@ function candidate(id: string, overrides: Partial<ICandidate> = {}): ICandidate 
     id,
     type: 'notice',
     minVersion: null,
+    isTrial: false,
     createdAt: new Date('2027-01-01T00:00:00Z'),
     texts: { 'zh-Hans': { title: `${id} 标题`, body: '正文' }, en: { title: `${id} title`, body: 'Body' } },
     media: null,
@@ -44,6 +45,18 @@ describe('挑公告', () => {
       candidate('notice-new', { createdAt: later }),
     ];
     assert.deepEqual(ids(selectAnnouncements(items, '1.8', 'zh-Hans')), ['notice-new', 'notice-old', 'gift', 'greeting', 'feature-new']);
+  });
+
+  it('试发的排最前、不看最低版本；新功能的最低版本给成很大，新装过的手机也会弹；不挤掉正式的新功能', () => {
+    const items = [
+      candidate('notice'),
+      candidate('feature', { type: 'feature', minVersion: '1.8' }),
+      candidate('trial', { type: 'feature', minVersion: '1.10', isTrial: true }),
+    ];
+    const result = selectAnnouncements(items, '1.9', 'zh-Hans');
+    assert.deepEqual(ids(result), ['trial', 'notice', 'feature']);
+    assert.ok(compareVersions(result[0]?.minVersion ?? '0', '1.9') > 0);
+    assert.equal(result[2]?.minVersion, '1.8');
   });
 
   it('新功能以外的不限条数，排在后面的也要给', () => {
