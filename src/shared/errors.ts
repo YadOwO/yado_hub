@@ -58,6 +58,8 @@ export const ErrorCode = {
   AnnouncementUnavailable: 'ANNOUNCEMENT_UNAVAILABLE',
   /** 同一产品、同一最低版本已经有一条生效中的新功能公告 */
   AnnouncementFeatureExists: 'ANNOUNCEMENT_FEATURE_EXISTS',
+  /** 正式发布前没有试发过，或试发后内容又改了 */
+  AnnouncementTrialRequired: 'ANNOUNCEMENT_TRIAL_REQUIRED',
   /** 草稿已经发布，或用户改过、agent 不能再改 */
   AnnouncementDraftConflict: 'ANNOUNCEMENT_DRAFT_CONFLICT',
   /** 发礼物时调点数服务失败，可重试，不会重复入账 */
@@ -116,6 +118,10 @@ export const announcementUnavailable = (): AppError =>
 /** 发布新功能公告时同一最低版本已有一条生效中的，返回 409；details.id 是那一条 */
 export const announcementFeatureExists = (id: string): AppError =>
   new AppError(409, ErrorCode.AnnouncementFeatureExists, '这个版本已经有一条生效中的新功能，要先停用它', { id });
+
+/** 正式发布前没有试发过，或试发后内容又改了，返回 409 */
+export const announcementTrialRequired = (message: string): AppError =>
+  new AppError(409, ErrorCode.AnnouncementTrialRequired, message);
 
 /** 存草稿时不能覆盖：已经发布了，或用户改过、agent 不能再改，返回 409 */
 export const announcementDraftConflict = (message: string): AppError =>

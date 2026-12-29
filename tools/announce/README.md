@@ -12,6 +12,9 @@ node tools/announce/announce.mjs list --to cn,us                               #
 node tools/announce/announce.mjs stop <公告 ID> --to cn,us                     # 停用，不能恢复
 ```
 
+**正式发布前必须先试发**，服务器会查：没试发过、试发后又改了内容（文字、视频、按钮、礼物），都会拒绝。
+试发的结果记在草稿文件的 `trials` 里，不要手改。改结束时间、最低版本不用重新试发。
+
 确认码由内容、视频图片和发到哪几台算出来，改过任何一处都要重新 `check`、重新给用户看。
 有一台没成功时，用同一份草稿原样重跑 `publish`：已经发成功的那台返回原来那条，不会多发。
 

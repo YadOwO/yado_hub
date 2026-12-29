@@ -13,7 +13,7 @@ const TYPES = { feature: '新功能', notice: '通知', greeting: '祝福', gift
 const CONTENT_TYPES = { '.mp4': 'video/mp4', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg' };
 
 /** 草稿里能写的字段；写错名字时直接报错，免得漏发了礼物或结束时间还不知道 */
-const FIELDS = ['id', 'product', 'type', 'minVersion', 'endsAt', 'texts', 'media', 'action', 'gift'];
+const FIELDS = ['id', 'product', 'type', 'minVersion', 'endsAt', 'texts', 'media', 'action', 'gift', 'trials'];
 
 /** 出错时给人看的一句话 */
 export class AnnounceError extends Error {}
@@ -103,6 +103,11 @@ export async function confirmCode(draft, draftPath, targets) {
   return createHash('sha256').update(content).digest('hex').slice(0, 8);
 }
 
+/** 用户看到的内容算出来的码：试发后变了就要重新试发。结束时间、最低版本和发到哪不影响弹窗的样子，不算在内 */
+export function contentCode(draft, draftPath) {
+  return confirmCode({ ...draft, endsAt: null, minVersion: null }, draftPath, []);
+}
+
 /** 时刻同时写北京时间和美西时间，用户在美西、用户群多在大陆 */
 export function formatTime(iso) {
   const format = (timeZone) =>
@@ -146,6 +151,6 @@ export function describeSent(item, now = new Date()) {
   const { stats } = item;
   const claimed = item.gift === null ? '' : `，${stats.claimed} 人领到`;
   const audience = item.audience === 'all' ? '所有人' : `指定 ${item.recipientCount} 人`;
-  return `${item.id}  [${state}] ${TYPES[item.type]}「${item.texts['zh-Hans'].title}」 ${audience}，${formatTime(item.createdAt)}发；` +
+  return `${item.id}  [${state}] ${item.isTrial ? '试发 ' : ''}${TYPES[item.type]}「${item.texts['zh-Hans'].title}」 ${audience}，${formatTime(item.createdAt)}发；` +
     `${stats.shown} 人看到、${stats.primary} 人点按钮、${stats.dismiss} 人关掉${claimed}；没登录的看到 ${stats.guestShown} 次`;
 }

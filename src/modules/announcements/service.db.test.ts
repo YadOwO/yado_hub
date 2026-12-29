@@ -59,15 +59,17 @@ const { default: app } = await import('../../app.js');
 const service = await import('./service.js');
 const { deleteDraft, listDrafts, saveDraft } = await import('./drafts.js');
 
-/** 发一条公告，默认发给所有人的通知；每个用例用不同的最低版本隔开，互相看不到 */
-function publish(overrides: Partial<Parameters<typeof service.publishAnnouncement>[0]>) {
-  return service.publishAnnouncement(
-    {
-      id: randomUUID(), product: 'yadoa', type: 'notice', minVersion: null, endsAt: null, recipients: null,
-      texts: { 'zh-Hans': { title: '标题', body: '正文' } }, media: null, action: null, gift: null, ...overrides,
-    },
-    'admin',
-  );
+/** 发一条公告，默认发给所有人的通知；没写 trialId 时先试发一条一样的。每个用例用不同的最低版本隔开，互相看不到 */
+async function publish(overrides: Partial<Parameters<typeof service.publishAnnouncement>[0]>) {
+  const input = {
+    id: randomUUID(), product: 'yadoa' as const, type: 'notice' as const, minVersion: null, endsAt: null, recipients: null, isTrial: false,
+    trialId: null, texts: { 'zh-Hans': { title: '标题', body: '正文' } }, media: null, action: null, gift: null, ...overrides,
+  };
+  if (overrides.trialId === undefined && !input.isTrial) {
+    const trial = await service.publishAnnouncement({ ...input, id: randomUUID(), recipients: [randomUUID()], isTrial: true }, 'admin');
+    input.trialId = trial.id;
+  }
+  return service.publishAnnouncement(input, 'admin');
 }
 /** 送 60 点的礼物，新账号也能领 */
 const gift = { points: 60, pointsValidDays: 30, membershipDays: 0, allowsNewAccounts: true };
@@ -123,6 +125,25 @@ describe('公告（连数据库）', { skip: shouldSkip ? '没设 TEST_DATABASE_
     await assert.rejects(publish({ endsAt: '2020-01-01T00:00:00.000Z' }), hasStatus(400));
     const clip = { videoUrl: 'https://evil.example/a.mp4', imageUrl: 'https://evil.example/a.png' };
     await assert.rejects(publish({ media: { 'zh-Hans': { light: clip, dark: null } } }), hasStatus(400));
+  });
+
+  it('正式发布前要先试发：没试发、试发后改了内容、拿正式的冒充试发都不行；改名单、版本、结束时间不用重新试发', async () => {
+    const isTrialRequired = (error: unknown) => error instanceof AppError && error.code === 'ANNOUNCEMENT_TRIAL_REQUIRED';
+    const texts = { 'zh-Hans': { title: '标题', body: '正文' }, en: { title: 'Title', body: null } };
+    const trial = await publish({ texts, isTrial: true, recipients: [randomUUID()] });
+    assert.ok(trial.isTrial && trial.endsAt !== null);
+    await assert.rejects(publish({ texts, trialId: null }), isTrialRequired);
+    await assert.rejects(publish({ texts, trialId: randomUUID() }), isTrialRequired);
+    for (const changed of [
+      { texts: { ...texts, en: { title: 'Title!', body: null } } }, { texts: { 'zh-Hans': texts['zh-Hans'] } },
+      { type: 'greeting' as const }, { type: 'greeting' as const, gift }, { action: { kind: 'page' as const, page: 'budget' } },
+    ]) {
+      await assert.rejects(publish({ texts, ...changed, trialId: trial.id }), isTrialRequired, JSON.stringify(changed));
+    }
+    await service.stopAnnouncement(trial.id, 'admin');
+    const real = await publish({ texts, trialId: trial.id, recipients: [randomUUID()], minVersion: '1.8', endsAt: new Date(Date.now() + 3_600_000).toISOString() });
+    assert.equal(real.isTrial, false);
+    await assert.rejects(publish({ texts, trialId: real.id }), isTrialRequired);
   });
 
   it('事件：登录用户按人记、点了什么以最后一次为准；没登录只加总数', async () => {
@@ -209,6 +230,13 @@ describe('公告（连数据库）', { skip: shouldSkip ? '没设 TEST_DATABASE_
     id: randomUUID(), product: 'yadoa', type: 'notice', minVersion: null, endsAt: null, isTrial: false,
     texts: { 'zh-Hans': { title: '标题', body: '正文' } }, media: null, action: null, gift: null, ...overrides,
   });
+  /** 先试发一条一样的，再返回能正式发的请求体 */
+  const tried = async (token: string, overrides: object = {}) => {
+    const body = draft(overrides);
+    const trial = await asPublisher(token, '', { ...body, id: randomUUID(), isTrial: true });
+    assert.equal(trial.status, 200);
+    return { ...body, trialId: ((await trial.json()) as { id: string }).id };
+  };
   /** 代发能送的礼物 */
   const agentGift = { points: 60, pointsValidDays: 30, membershipDays: 7, allowsNewAccounts: false };
   const inDays = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString();
@@ -229,7 +257,7 @@ describe('公告（连数据库）', { skip: shouldSkip ? '没设 TEST_DATABASE_
     const id = randomUUID();
     const content = {
       product: 'yadoa', type: 'greeting', targets: ['cn', 'us'], texts: { 'zh-Hans': { title: '', body: null } }, media: null,
-      action: null, gift: { points: 500, pointsValidDays: 30, membershipDays: 90, allowsNewAccounts: true }, minVersion: null, endsAt: null,
+      action: null, gift: { points: 500, pointsValidDays: 30, membershipDays: 90, allowsNewAccounts: true }, minVersion: null, endsAt: null, trialIds: {},
     } as const;
     const find = async () => (await listDrafts('yadoa')).find((item) => item.id === id);
     assert.equal((await asPublisher(publisherTokens.other, `/drafts/${id.toUpperCase()}`, content)).status, 200);
@@ -254,7 +282,7 @@ describe('公告（连数据库）', { skip: shouldSkip ? '没设 TEST_DATABASE_
   });
 
   it('草稿改成直接代发：发出去后草稿自动删掉，试发不删', async () => {
-    const body = draft();
+    const body = await tried(publisherTokens.other);
     const content = { product: 'yadoa', type: 'notice', targets: ['us'], texts: body.texts, media: null, action: null, gift: null, minVersion: null, endsAt: null };
     const has = async () => (await listDrafts('yadoa')).some((item) => item.id === body.id);
     assert.equal((await asPublisher(publisherTokens.other, `/drafts/${body.id}`, content)).status, 200);
@@ -273,6 +301,7 @@ describe('公告（连数据库）', { skip: shouldSkip ? '没设 TEST_DATABASE_
     assert.equal(sent.status, 200);
     const item = (await sent.json()) as { audience: string; recipientCount: number; isByAgent: boolean };
     assert.deepEqual([item.audience, item.recipientCount, item.isByAgent], ['users', 1, true]);
+    assert.equal((await asPublisher(publisherTokens.other, '', draft())).status, 409, '没试发过不能代发给所有人');
     assert.ok(!(await seenByGuest()).includes(body.id));
     assert.ok(!(await seenBy(adminId)).includes(body.id));
     const { items } = await service.listReceipts(body.id, true, 10, undefined);
@@ -306,7 +335,7 @@ describe('公告（连数据库）', { skip: shouldSkip ? '没设 TEST_DATABASE_
 
   it('代发额度：24 小时给所有人最多 3 条、带礼物 1 条；重发同一条和试发不占额度，停用不退额度', async () => {
     const send = async (overrides: object = {}) => {
-      const body = draft(overrides);
+      const body = 'isTrial' in overrides ? draft(overrides) : await tried(publisherTokens.quota, overrides);
       const { status } = await asPublisher(publisherTokens.quota, '', body);
       if (status === 200) {
         await service.stopAnnouncement(body.id, 'admin');

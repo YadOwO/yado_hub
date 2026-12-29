@@ -10,7 +10,7 @@ import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { parseArgs } from 'node:util';
 
-import { AnnounceError, confirmCode, describeDraft, describeSent, formatTime, mapMedia, parseDraft, readMediaFile } from './lib.mjs';
+import { AnnounceError, confirmCode, contentCode, describeDraft, describeSent, formatTime, mapMedia, parseDraft, readMediaFile } from './lib.mjs';
 
 /** 能发的服务器；写死地址，凭证不会发到别处 */
 const SERVERS = {
@@ -28,7 +28,7 @@ const AGENT_NAME = 'claude-mac';
 const USAGE = `用法：
   announce.mjs setup <dev|cn|us>                                   生成这台服务器的凭证，打印要写进 .env 的一行（只有哈希）
   announce.mjs check <草稿.json> --to cn,us                        显示要发的内容和确认码，不发送
-  announce.mjs trial <草稿.json> --to cn,us                        试发：只有用户自己的账号收得到
+  announce.mjs trial <草稿.json> --to cn,us                        试发：只有用户自己的账号收得到；正式发布前必须先试发
   announce.mjs publish <草稿.json> --to cn,us --code <确认码>      发给所有人；确认码来自 check
   announce.mjs draft <草稿.json> --to cn,us                        存成管理端的草稿，由用户改、选发给谁、发布
   announce.mjs drafts --to us                                      管理端里还没发的草稿
@@ -103,14 +103,12 @@ async function saveDraft(targets, draft, draftPath) {
   const { id, ...content } = draft;
   await call(targets.includes('dev') ? 'dev' : 'us', `/drafts/${id}`, {
     method: 'POST',
-    json: { ...content, targets: targets.map(serverId), media: draft.media === null ? null : media },
+    json: { ...content, targets: targets.map(serverId), trialIds: {}, media: draft.media === null ? null : media },
   });
 }
 
-/** 把草稿发到一台服务器：先传视频图片，再发 */
-async function send(target, draft, draftPath, overrides) {
-  const media = await uploadMedia(target, draft, draftPath);
-  const body = { ...draft, media, ...overrides };
+/** 把一条公告发到一台服务器 */
+async function send(target, body) {
   const sent = await call(target, '', { method: 'POST', json: body });
   // 同一 ID 重发时服务器返回原来那条，内容不会变；对不上说明这份草稿改过，用户看到的还是旧的
   const isSame = Object.entries(body.texts).every(([key, text]) => sent.texts[key]?.title === text.title && (sent.texts[key]?.body ?? null) === text.body);
@@ -167,6 +165,12 @@ function loadDraft(path) {
   return draft;
 }
 
+/** 把试发的结果记进草稿文件，正式发布时要用 */
+function saveTrial(path, target, trial) {
+  const value = JSON.parse(readFileSync(path, 'utf8'));
+  writeFileSync(path, `${JSON.stringify({ ...value, trials: { ...value.trials, [target]: trial } }, null, 2)}\n`);
+}
+
 /** 命令入口 */
 async function main() {
   const { values, positionals } = parseArgs({
@@ -211,15 +215,29 @@ async function main() {
     return;
   }
   if (command === 'trial') {
-    // 每次试发都是新的一条，不占正式那条的 ID；一天后自己结束
-    const endsAt = new Date(Date.now() + 86_400_000).toISOString();
-    return forEachTarget(targets, async (target) =>
-      describeSent(await send(target, draft, subject, { id: randomUUID(), endsAt, isTrial: true })));
+    const tried = await contentCode(draft, subject);
+    return forEachTarget(targets, async (target) => {
+      const media = await uploadMedia(target, draft, subject);
+      // 每次试发都是新的一条，不占正式那条的 ID；一天后由服务器结束
+      const sent = await send(target, { ...draft, id: randomUUID(), media, isTrial: true });
+      saveTrial(subject, target, { id: sent.id, code: tried });
+      return describeSent(sent);
+    });
   }
   if (values.code !== code) {
     throw new AnnounceError('确认码对不上：内容、视频或发到哪改过了，重新 check、给用户看过再发');
   }
-  return forEachTarget(targets, async (target) => describeSent(await send(target, draft, subject, { isTrial: false })));
+  const trials = JSON.parse(readFileSync(subject, 'utf8')).trials ?? {};
+  const current = await contentCode(draft, subject);
+  const untried = targets.filter((target) => trials[target]?.code !== current);
+  if (untried.length > 0) {
+    throw new AnnounceError(`${untried.map((target) => SERVERS[target].name).join('、')}还没试发过这份内容，先 trial、等用户在手机上看过再发`);
+  }
+  return forEachTarget(targets, async (target) => {
+    // 视频用试发时传的那份：服务器要求正式发的和试发的一模一样
+    const { media } = await call(target, `/${trials[target].id}`);
+    return describeSent(await send(target, { ...draft, media, isTrial: false, trialId: trials[target].id }));
+  });
 }
 
 try {
