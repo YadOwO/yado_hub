@@ -2,13 +2,13 @@
  * 反馈图片：上传、随消息发出、读取与定时清理。
  *
  * 顺序是先传图、再发消息：App 逐张 PUT，都成功后发消息时带上图片 ID，这里把图片挂到消息上。
+ * 管理员回复的图片也一样，归属写的是对话的用户：用户能读，注销时一起删，180 天后一起清。
  * 图片存在数据库里（见 db/schema.ts 的 feedbackImages），只能登录后经接口取，没有可以转发的地址。
  *
  * 清理：传了超过一天还没发出去的整行删掉；存满 180 天的只清空字节、留下行，界面显示「图片已过期」。
  */
 import { and, asc, eq, inArray, isNotNull, isNull, lt, sql } from 'drizzle-orm';
 
-import type { ProductCode } from '../../config/products.js';
 import { db, type DbTransaction } from '../../db/index.js';
 import { feedbackImages, type FeedbackImageRow, type FeedbackMessageRow } from '../../db/schema.js';
 import { isUserDeleted } from '../../shared/deleted-users.js';
@@ -40,9 +40,10 @@ const CLEANUP_INTERVAL_MS = 6 * HOUR_MS;
 /** 启动后多久第一次清理，不和启动抢资源 */
 const CLEANUP_INITIAL_DELAY_MS = 60_000;
 
-/** 图片的归属：谁在哪个产品里传的 */
+/** 图片的归属：哪个用户在哪个产品里的对话；管理员传的也归对话的用户 */
 export interface IImageOwner {
-  product: ProductCode;
+  /** 产品代号；管理端用库里存的，可能是已下线的产品 */
+  product: string;
   userId: string;
 }
 

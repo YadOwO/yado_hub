@@ -4,9 +4,11 @@
  * 每个路由都在 middleware 字段依次挂 requireAuth 与 requireAdmin。
  */
 import { createRoute } from '@hono/zod-openapi';
+import { bodyLimit } from 'hono/body-limit';
 
 import { requireAdmin } from '../../middleware/admin.js';
 import { requireAuth } from '../../middleware/auth.js';
+import { payloadTooLarge } from '../../shared/errors.js';
 import { createApp, jsonError } from '../../shared/openapi.js';
 import { PageQuerySchema } from '../../shared/pagination.js';
 import { displayContent, toAdminMessageDTO, toPreview, toTicketDTO } from './dto.js';
@@ -14,6 +16,7 @@ import { imageResponse } from './image-response.js';
 import { readImage } from './images.js';
 import {
   AdminConversationSchema,
+  AdminImageUploadParamsSchema,
   AdminMessageListSchema,
   AdminMessageSchema,
   AdminTicketListQuerySchema,
@@ -21,6 +24,7 @@ import {
   FeedbackTicketSchema,
   IdParamsSchema,
   IMAGE_CONTENT_TYPE,
+  IMAGE_MAX_BYTES,
   ImageBytesSchema,
   SendAdminMessageSchema,
   UpdateTicketStatusSchema,
@@ -30,6 +34,7 @@ import {
   listAdminMessages,
   listAdminTickets,
   sendAdminMessage,
+  storeAdminImage,
   updateTicketStatus,
 } from './service.js';
 
@@ -98,7 +103,9 @@ const sendMessageRoute = createRoute({
   path: '/conversations/{id}/messages',
   tags: ['admin'],
   summary: '回复',
-  description: '归入对话最新一条反馈单，不改变其状态。同一 id 重发时返回已有消息。',
+  description:
+    '归入对话最新一条反馈单，不改变其状态。同一 id 重发时返回已有消息。' +
+    '图片先逐张上传，这里只带 ID；带了图片时正文可以为空。',
   middleware: [requireAuth, requireAdmin] as const,
   security: [{ Bearer: [] }],
   request: {
@@ -114,7 +121,42 @@ const sendMessageRoute = createRoute({
     401: jsonError('未通过身份校验'),
     403: jsonError('不是管理员'),
     404: jsonError('对话不存在'),
-    409: jsonError('消息 ID 已被使用，需换一个新 ID'),
+    409: jsonError('MESSAGE_ID_CONFLICT 消息 ID 已被使用，需换一个新 ID；FEEDBACK_IMAGE_MISSING 图片需要重新上传后再发'),
+  },
+});
+
+/** 传回复图片的 OpenAPI 契约 */
+const uploadImageRoute = createRoute({
+  method: 'post',
+  path: '/conversations/{id}/images/{imageId}',
+  tags: ['admin'],
+  summary: '上传回复图片',
+  description:
+    '请求体是 JPEG 原始字节，1 B～1 MiB，管理端先压缩再传。传完再回复，在 imageIds 里带上这个 ID；' +
+    '传了超过一天没发出去会被清理。同一 imageId 重传直接算成功。',
+  middleware: [
+    requireAuth,
+    requireAdmin,
+    bodyLimit({
+      maxSize: IMAGE_MAX_BYTES,
+      onError: () => {
+        throw payloadTooLarge('图片不能超过 1 MiB');
+      },
+    }),
+  ] as const,
+  security: [{ Bearer: [] }],
+  request: {
+    params: AdminImageUploadParamsSchema,
+    body: { required: true, content: { [IMAGE_CONTENT_TYPE]: { schema: ImageBytesSchema } } },
+  },
+  responses: {
+    204: { description: '已存好' },
+    400: jsonError('参数不对、文件为空或不是完整的 JPEG'),
+    401: jsonError('未通过身份校验'),
+    403: jsonError('不是管理员，或用户已注销'),
+    404: jsonError('对话不存在'),
+    409: jsonError('图片 ID 已被使用，需换一个新 ID'),
+    413: jsonError('超过 1 MiB'),
   },
 });
 
@@ -124,7 +166,7 @@ const readImageRoute = createRoute({
   path: '/images/{id}',
   tags: ['admin'],
   summary: '读取反馈图片',
-  description: '用户随反馈发来的图片，返回 JPEG 原始字节。',
+  description: '用户随反馈发来的、管理员回复里的图片，返回 JPEG 原始字节。',
   middleware: [requireAuth, requireAdmin] as const,
   security: [{ Bearer: [] }],
   request: { params: IdParamsSchema },
@@ -209,8 +251,20 @@ app.openapi(listMessagesRoute, async (c) => {
 app.openapi(sendMessageRoute, async (c) => {
   const { id } = c.req.valid('param');
   const body = c.req.valid('json');
-  const message = await sendAdminMessage(id, { id: body.id, content: body.content, clientInfo: null, diagnostics: null, imageIds: [] });
+  const message = await sendAdminMessage(id, {
+    id: body.id,
+    content: body.content,
+    clientInfo: null,
+    diagnostics: null,
+    imageIds: body.imageIds ?? [],
+  });
   return c.json(toAdminMessageDTO(message), 200);
+});
+
+app.openapi(uploadImageRoute, async (c) => {
+  const { id, imageId } = c.req.valid('param');
+  await storeAdminImage(id, imageId, new Uint8Array(await c.req.arrayBuffer()));
+  return c.body(null, 204);
 });
 
 app.openapi(readImageRoute, async (c) => {

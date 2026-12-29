@@ -96,12 +96,13 @@ App 登录时要多申请这个 resource。App 未上线，不处理已登录设
 
 ## 图片
 
-2026-12-24 加。只有用户能发，管理员回复仍只有文字；视频和其他文件不做。
+2026-12-24 加，2026-12-28 起管理员回复也能带图片；视频和其他文件不做。
 
 - **存数据库，不放对象存储**：截图里常有余额和流水，而头像那个桶是公开读的（广州整个桶挂在 CDN 后面，美国 `prod/` 允许匿名读）。存库就没有图片地址，读图要登录，注销时和文字在同一个事务里删。
 - **先传图、再发消息**：App 逐张 `PUT`，都成功后发消息时带 `imageIds`。图片和消息的 ID 都由客户端生成，断网重试不会重复。
 - **大小**：App 先压缩（见 yadoA `FeedbackImageProcessor`），服务端单张最多 1 MiB、每条最多 4 张；每人每分钟最多传 20 张、每天 60 张。
-- **只收 JPEG**：App 重新编码过，不带拍摄地点等信息。
+- **只收 JPEG**：App 和管理端都重新编码过，不带拍摄地点等信息。
+- **管理员的图片**：管理端先 `POST` 传图、再带 `imageIds` 回复，归属写对话的用户，所以用户读图、180 天清理、注销删除都和用户自己发的一样。yadoA 1.8 起能看到。
 - **清理**：每 6 小时一次。传了超过一天没发出去的删掉；存满 180 天的只清空字节、留下行，界面显示「图片已过期」。180 天写在隐私政策里，改的话要一起改。
 - **旧版 App**：不认识图片。只发图片的消息，`content` 返回「[图片]」、`hasText` 是 `false`，新版据此不显示这句占位。
 
@@ -126,8 +127,9 @@ App 登录时要多申请这个 resource。App 未上线，不处理已登录设
 | GET | `/v1/admin/feedback/tickets?status=&product=&before=&limit=` | 反馈单列表：产品、用户 ID、状态、最后一条消息摘要 |
 | GET | `/v1/admin/feedback/conversations/{id}` | 对话信息与它的全部反馈单，详情页画分隔线用 |
 | GET | `/v1/admin/feedback/conversations/{id}/messages?before=&limit=` | 拉消息，带 `ticketId` 与用户的 `clientInfo` |
-| POST | `/v1/admin/feedback/conversations/{id}/messages` | 回复，归入最新反馈单 |
-| GET | `/v1/admin/feedback/images/{id}` | 读用户发来的图片 |
+| POST | `/v1/admin/feedback/conversations/{id}/messages` | 回复：`id`、`content`、`imageIds`，归入最新反馈单 |
+| POST | `/v1/admin/feedback/conversations/{id}/images/{imageId}` | 传一张回复用的图片 |
+| GET | `/v1/admin/feedback/images/{id}` | 读图片，用户和管理员发的都行 |
 | POST | `/v1/admin/feedback/tickets/{id}/status` | 改状态：`pending` / `resolved` |
 
 限流：用户发消息每分钟 10 条、每天 100 条；传图片每分钟 20 张、每天 60 张，和发消息各用一份额度；其余接口与管理端不限。

@@ -61,6 +61,11 @@ export const IdParamsSchema = z.object({
 /** 客户端生成的图片 ID；统一转成小写，和库里读出来的一致 */
 const ImageIdSchema = z.uuid().toLowerCase();
 
+/** 管理端传图片的路径参数：对话 ID 与图片 ID */
+export const AdminImageUploadParamsSchema = IdParamsSchema.extend({
+  imageId: ImageIdSchema.openapi({ param: { name: 'imageId', in: 'path' }, description: '客户端生成的图片 ID，重传时沿用' }),
+});
+
 /** 用户端图片接口的路径参数 */
 export const ImageParamsSchema = ProductParamsSchema.extend({
   id: ImageIdSchema.openapi({ param: { name: 'id', in: 'path' }, description: '客户端生成的图片 ID，重传时沿用' }),
@@ -110,11 +115,27 @@ export const FeedbackDiagnosticSchema = z
   })
   .openapi('FeedbackDiagnostic');
 
-/** 消息正文：去掉首尾空白后 1–1000 字 */
-const ContentSchema = z.string().trim().min(1).max(MESSAGE_MAX_LENGTH).openapi({
-  description: `纯文本正文，去掉首尾空白后 1–${MESSAGE_MAX_LENGTH} 字`,
+/** 消息正文：带了图片时可以为空，用户和管理员发消息共用 */
+const ContentSchema = z.string().trim().max(MESSAGE_MAX_LENGTH).openapi({
+  description: `纯文本正文，去掉首尾空白后最多 ${MESSAGE_MAX_LENGTH} 字；带了图片时可以为空，否则至少 1 字`,
   example: '记账页点保存没反应',
 });
+
+/** 随消息发出的图片 ID，用户和管理员发消息共用 */
+const ImageIdsSchema = z
+  .array(ImageIdSchema)
+  .max(IMAGES_MAX_COUNT)
+  .refine((ids) => new Set(ids).size === ids.length, '图片不能重复')
+  .optional()
+  .openapi({ description: `先经图片接口传好的图片 ID，按显示顺序，最多 ${IMAGES_MAX_COUNT} 张；没有图片时不传` });
+
+/** 正文和图片是否至少有一样 */
+function hasContentOrImages(body: { content: string; imageIds?: string[] | undefined }): boolean {
+  return body.content !== '' || (body.imageIds?.length ?? 0) > 0;
+}
+
+/** 正文和图片都没有时的报错 */
+const EMPTY_MESSAGE_ISSUE = { message: '正文和图片至少要有一样', path: ['content'] };
 
 /** 客户端生成的消息 ID */
 const ClientMessageIdSchema = z.uuid().openapi({
@@ -125,27 +146,16 @@ const ClientMessageIdSchema = z.uuid().openapi({
 export const SendUserMessageSchema = z
   .object({
     id: ClientMessageIdSchema,
-    content: z.string().trim().max(MESSAGE_MAX_LENGTH).openapi({
-      description: `纯文本正文，去掉首尾空白后最多 ${MESSAGE_MAX_LENGTH} 字；带了图片时可以为空，否则至少 1 字`,
-      example: '记账页点保存没反应',
-    }),
+    content: ContentSchema,
     clientInfo: FeedbackClientInfoSchema,
     diagnostics: z
       .array(FeedbackDiagnosticSchema)
       .max(DIAGNOSTICS_MAX_COUNT)
       .optional()
       .openapi({ description: `用户勾选后附带的最近诊断，最多 ${DIAGNOSTICS_MAX_COUNT} 份；不附带时不传` }),
-    imageIds: z
-      .array(ImageIdSchema)
-      .max(IMAGES_MAX_COUNT)
-      .refine((ids) => new Set(ids).size === ids.length, '图片不能重复')
-      .optional()
-      .openapi({ description: `先经图片接口传好的图片 ID，按显示顺序，最多 ${IMAGES_MAX_COUNT} 张；没有图片时不传` }),
+    imageIds: ImageIdsSchema,
   })
-  .refine((body) => body.content !== '' || (body.imageIds?.length ?? 0) > 0, {
-    message: '正文和图片至少要有一样',
-    path: ['content'],
-  })
+  .refine(hasContentOrImages, EMPTY_MESSAGE_ISSUE)
   .openapi('SendFeedbackMessage');
 
 /** 管理员回复的请求体 */
@@ -153,7 +163,9 @@ export const SendAdminMessageSchema = z
   .object({
     id: ClientMessageIdSchema,
     content: ContentSchema,
+    imageIds: ImageIdsSchema,
   })
+  .refine(hasContentOrImages, EMPTY_MESSAGE_ISSUE)
   .openapi('SendAdminFeedbackMessage');
 
 /** 用户端看到的一条消息 */
