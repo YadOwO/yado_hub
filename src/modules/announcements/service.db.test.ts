@@ -54,6 +54,7 @@ const { AppError } = await import('../../shared/errors.js');
 const { markUserDeleted } = await import('../../shared/deleted-users.js');
 const { default: app } = await import('../../app.js');
 const service = await import('./service.js');
+const { deleteDraft, listDrafts, saveDraft } = await import('./drafts.js');
 
 /** 发一条公告，默认发给所有人的通知；每个用例用不同的最低版本隔开，互相看不到 */
 function publish(overrides: Partial<Parameters<typeof service.publishAnnouncement>[0]>) {
@@ -219,6 +220,48 @@ describe('公告（连数据库）', { skip: shouldSkip ? '没设 TEST_DATABASE_
     for (const path of ['/v1/agents/check', '/v1/admin/announcements?product=yadoa', `/v1/admin/announcements/${id}/receipts`, '/v1/announcements/yadoa/mine?version=1.8&language=zh-Hans']) {
       assert.equal((await app.request(path, { headers })).status, 401, path);
     }
+  });
+
+  it('草稿：agent 能存能改，不受礼物上限限制；用户改过、发布过之后不能再覆盖；没有管理员登录进不了管理端的草稿', async () => {
+    const id = randomUUID();
+    const content = {
+      product: 'yadoa', type: 'greeting', targets: ['cn', 'us'], texts: { 'zh-Hans': { title: '', body: null } }, media: null,
+      action: null, gift: { points: 500, pointsValidDays: 30, membershipDays: 90, allowsNewAccounts: true }, minVersion: null, endsAt: null,
+    } as const;
+    const find = async () => (await listDrafts('yadoa')).find((item) => item.id === id);
+    assert.equal((await asPublisher(publisherTokens.other, `/drafts/${id.toUpperCase()}`, content)).status, 200);
+    assert.equal((await asPublisher(publisherTokens.other, `/drafts/${id}`, { ...content, type: 'gift' })).status, 200);
+    assert.deepEqual([(await find())?.type, (await find())?.isByAgent, (await find())?.gift?.points], ['gift', true, 500]);
+    const list = (await (await asPublisher(publisherTokens.other, '/drafts?product=yadoa')).json()) as { items: { id: string }[] };
+    assert.ok(list.items.some((item) => item.id === id));
+    await saveDraft(id, { ...content, targets: ['cn'], texts: { 'zh-Hans': { title: '用户改的', body: null } } }, adminId);
+    assert.equal((await asPublisher(publisherTokens.other, `/drafts/${id}`, content)).status, 409);
+    assert.equal((await find())?.texts['zh-Hans']?.title, '用户改的');
+    assert.equal((await find())?.isByAgent, true);
+    await publish({ id, recipients: [randomUUID()] });
+    await deleteDraft(id);
+    await deleteDraft(id);
+    assert.equal(await find(), undefined);
+    assert.equal((await asPublisher(publisherTokens.other, `/drafts/${id}`, content)).status, 409);
+    for (const path of [`/drafts/${id}`, `/drafts/${id}/delete`]) {
+      const response = await app.request(`/v1/admin/announcements${path}`, { method: 'POST', headers: { Authorization: `Bearer ${publisherTokens.other}` } });
+      assert.equal(response.status, 401, path);
+    }
+    assert.equal((await asPublisher('', '/drafts?product=yadoa')).status, 401);
+  });
+
+  it('草稿改成直接代发：发出去后草稿自动删掉，试发不删', async () => {
+    const body = draft();
+    const content = { product: 'yadoa', type: 'notice', targets: ['us'], texts: body.texts, media: null, action: null, gift: null, minVersion: null, endsAt: null };
+    const has = async () => (await listDrafts('yadoa')).some((item) => item.id === body.id);
+    assert.equal((await asPublisher(publisherTokens.other, `/drafts/${body.id}`, content)).status, 200);
+    const trialId = randomUUID();
+    assert.equal((await asPublisher(publisherTokens.other, '', { ...body, id: trialId, isTrial: true })).status, 200);
+    assert.ok(await has());
+    assert.equal((await asPublisher(publisherTokens.other, '', body)).status, 200);
+    assert.ok(!(await has()));
+    await service.stopAnnouncement(body.id, 'admin');
+    await service.stopAnnouncement(trialId, 'admin');
   });
 
   it('代发试发：只有管理员收得到；能看总数、能停用，标明是 agent 发的', async () => {

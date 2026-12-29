@@ -58,6 +58,8 @@ export const ErrorCode = {
   AnnouncementUnavailable: 'ANNOUNCEMENT_UNAVAILABLE',
   /** 同一产品、同一最低版本已经有一条生效中的新功能公告 */
   AnnouncementFeatureExists: 'ANNOUNCEMENT_FEATURE_EXISTS',
+  /** 草稿已经发布，或用户改过、agent 不能再改 */
+  AnnouncementDraftConflict: 'ANNOUNCEMENT_DRAFT_CONFLICT',
   /** 发礼物时调点数服务失败，可重试，不会重复入账 */
   GiftClaimFailed: 'GIFT_CLAIM_FAILED',
   /** 公告的视频、图片没存进对象存储，可重试 */
@@ -114,6 +116,10 @@ export const announcementUnavailable = (): AppError =>
 /** 发布新功能公告时同一最低版本已有一条生效中的，返回 409；details.id 是那一条 */
 export const announcementFeatureExists = (id: string): AppError =>
   new AppError(409, ErrorCode.AnnouncementFeatureExists, '这个版本已经有一条生效中的新功能，要先停用它', { id });
+
+/** 存草稿时不能覆盖：已经发布了，或用户改过、agent 不能再改，返回 409 */
+export const announcementDraftConflict = (message: string): AppError =>
+  new AppError(409, ErrorCode.AnnouncementDraftConflict, message);
 
 /** 发礼物时点数服务没成功，返回 502；重试不会重复入账 */
 export const giftClaimFailed = (): AppError => new AppError(502, ErrorCode.GiftClaimFailed, '没领到，请再试一次');

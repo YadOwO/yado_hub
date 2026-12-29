@@ -59,6 +59,7 @@ src/
     │   ├── service.ts          发布、停用、记谁看了点了什么、领礼物、统计
     │   ├── schemas.ts          请求与响应契约
     │   ├── routes.ts           用户端路由
+    │   ├── drafts.ts           公告草稿，管理端和 agent 共用
     │   ├── publisher-routes.ts agent 代发：/v1/announcement-publisher/...
     │   └── admin-routes.ts     管理端：/v1/admin/announcements/...
     ├── profile/                个人资料 /v1/profile：换头像、改昵称，广州先过内容审核
@@ -160,6 +161,8 @@ agent 代发公告用（单独的机器凭证，不是 Logto 登录，见下文�
 | --- | --- | --- |
 | GET | `/v1/announcement-publisher?product=&limit=&before=` | 公告列表，只有总数 |
 | POST | `/v1/announcement-publisher` | 代发：发给所有人，或试发给管理员自己（`isTrial`） |
+| GET | `/v1/announcement-publisher/drafts?product=` | 公告草稿 |
+| POST | `/v1/announcement-publisher/drafts/{id}` | 存公告草稿；用户改过的、已发布的不能覆盖（409） |
 | POST | `/v1/announcement-publisher/media?product=` | 传公告的视频或静态图 |
 | GET | `/v1/announcement-publisher/{id}` | 一条公告和它的总数 |
 | POST | `/v1/announcement-publisher/{id}/stop` | 停用公告，管理员发的也能停 |
@@ -211,6 +214,8 @@ agentd 用（机器凭证，不是 Logto 登录）：
   送的会员只有会员功能，不带每月点数，要送点数单独填；领的人正有订阅时天数先存着，订阅结束后接上，次数不限（规则在 yado_ai 的 `docs/ai-billing-design.md`「公告送的会员」）。
 - **agent 代发**：用户让 Mac 上的 agent 发公告时用 `tools/announce`（用法见它的 README），凭证的 sha256 配在 `ANNOUNCEMENT_PUBLISHER_TOKENS`，
   发布人记成 `agent:<名字>`。看不到用户名单，不能点名发给别的用户；礼物最多 100 点、31 天会员，每台 24 小时最多给所有人发 3 条、其中带礼物的 1 条。
+- **草稿**：agent 或管理员写了还没发的，存在 `announcement_drafts`，管理端打开、改、选发给谁再发布（`/v1/admin/announcements/drafts`）。
+  线上只存在美国 hub（管理端一定登录了美国），视频和图片每台各有一份地址。不存点名发送的名单。草稿 ID 就是公告 ID，同一份不会发出两条。
 - **视频和静态图**：存进头像同一个桶的 `{环境}/announcements/{产品}/`，公开读；没配头像存储时返回 503，只能发不带视频的公告。
 
 ## 注销账号

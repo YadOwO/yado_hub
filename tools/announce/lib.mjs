@@ -118,7 +118,7 @@ function giftText(gift) {
   ].filter(Boolean).join(' + ');
 }
 
-/** 排版成给用户确认的样子 */
+/** 排版成给用户确认的样子；存草稿时 targetNames 为空，发给谁由用户在管理端选 */
 export function describeDraft(draft, targetNames) {
   const lines = [`类型：${TYPES[draft.type]}`];
   for (const [language, name] of Object.entries(LANGUAGES)) {
@@ -136,7 +136,7 @@ export function describeDraft(draft, targetNames) {
   }
   lines.push(`最低版本：${draft.minVersion ?? '不限（1.8 起才能收到公告）'}`);
   lines.push(`结束：${draft.endsAt === null ? '不自动结束，直到停用' : formatTime(draft.endsAt)}`);
-  lines.push(`发到：${targetNames.join('、')}，所有人`);
+  lines.push(targetNames.length === 0 ? '发给谁、发到哪：在管理端选' : `发到：${targetNames.join('、')}，所有人`);
   return lines.join('\n');
 }
 

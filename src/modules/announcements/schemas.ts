@@ -180,6 +180,59 @@ export const PublisherAnnouncementSchema = PublishFieldsSchema.extend({
   .superRefine(refineWith(checkPublisherGift))
   .openapi('PublisherAnnouncement');
 
+/** 草稿里一种语言的文字：标题可以还空着 */
+const DraftTextSchema = z.object({ title: z.string().trim().max(60), body: z.string().trim().max(300).nullable() });
+
+/** 草稿里的数字：只管是不是整数，超没超上限到发布时再查 */
+const DraftNumberSchema = z.number().int().min(0).max(1_000_000);
+
+/** 草稿的内容：和发布请求差不多，但允许没写完；能不能发由发布接口把关 */
+export const AnnouncementDraftContentSchema = z.object({
+  product: z.enum(PRODUCT_CODES),
+  type: z.enum(ANNOUNCEMENT_TYPES),
+  targets: z.array(z.enum(['us', 'cn'])).max(2).openapi({ description: '打算发到哪几台，打开草稿时先勾上；dev 写 us' }),
+  texts: z.object({ 'zh-Hans': DraftTextSchema.optional(), 'zh-Hant': DraftTextSchema.optional(), en: DraftTextSchema.optional() }),
+  media: z
+    .object({ us: MediaByLanguageSchema.optional(), cn: MediaByLanguageSchema.optional() })
+    .nullable()
+    .openapi({ description: '已经传好的视频和图片，每台服务器各有一份地址' }),
+  action: z
+    .discriminatedUnion('kind', [
+      z.object({ kind: z.literal('page'), page: z.string().max(40) }),
+      z.object({ kind: z.literal('web'), url: z.string().max(500) }),
+    ])
+    .nullable(),
+  gift: z
+    .object({
+      points: DraftNumberSchema,
+      pointsValidDays: DraftNumberSchema,
+      membershipDays: DraftNumberSchema,
+      allowsNewAccounts: z.boolean(),
+    })
+    .nullable(),
+  minVersion: z.string().trim().max(20).nullable(),
+  endsAt: z.iso.datetime().nullable(),
+});
+
+/** 存草稿的请求 */
+export const SaveAnnouncementDraftSchema = AnnouncementDraftContentSchema.openapi('SaveAnnouncementDraft');
+
+/** 草稿的内容 */
+export type AnnouncementDraftContent = z.infer<typeof AnnouncementDraftContentSchema>;
+
+/** 一份草稿 */
+export const AnnouncementDraftSchema = AnnouncementDraftContentSchema.extend({
+  id: z.uuid(),
+  isByAgent: z.boolean().openapi({ description: '是不是 agent 写的' }),
+  updatedAt: z.iso.datetime(),
+}).openapi('AnnouncementDraft');
+
+/** 一份草稿 */
+export type AnnouncementDraftDTO = z.infer<typeof AnnouncementDraftSchema>;
+
+/** 草稿列表 */
+export const AnnouncementDraftListSchema = z.object({ items: z.array(AnnouncementDraftSchema) }).openapi('AnnouncementDraftList');
+
 /** 路径里的产品代号 */
 export const AnnouncementProductParamsSchema = z.object({
   product: z.enum(PRODUCT_CODES).openapi({ param: { name: 'product', in: 'path' }, description: '产品代号' }),

@@ -7,3 +7,4 @@
   - 美国：`ANNOUNCEMENT_PUBLISHER_TOKENS=claude-mac:00f71840d0789b1c742374bfb1ee9243f88cb9fd12050f0d586d7e87497d7696`
   - 发完在用户的 Mac 上运行 `node tools/announce/announce.mjs list --to cn,us`（只读），两台都打 ✓ 才算好。不要用它发测试公告，线上会弹给真实用户
   - 先发 yado_hub，再发 yado_console（公告列表上的「Agent 发的」）
+- 执行迁移 0011_announcement_drafts（新建 announcement_drafts 一张表，不改旧表），两台都要，先备份；要在新版 hub 启动前执行。先发 yado_hub 再发 yado_console，否则公告页的草稿会报错

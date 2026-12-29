@@ -31,6 +31,7 @@ import { createLogtoManagementClient } from '../../shared/logto-management.js';
 import { openObjectStore } from '../../shared/open-store.js';
 import { type IPage, toPage } from '../../shared/pagination.js';
 import { lockUserScope } from '../../shared/user-lock.js';
+import { isAgentAuthor } from './author.js';
 import {
   createAccountAgeLookup,
   createSingleAgeLookup,
@@ -56,22 +57,14 @@ import { compareVersions, selectAnnouncements, type ICandidate } from './select.
 /** 公告用户记录取 advisory lock 用的 scope：写记录与注销删记录必须用同一个值 */
 const ANNOUNCEMENTS_LOCK_SCOPE = 'announcements_user';
 
-/** 发布新功能时全局排队用的锁，避免同时发两条把「一个版本一条」绕过去 */
-const PUBLISH_LOCK = 'announcements_publish';
-
-/** agent 代发时记在 created_by、stopped_by 里的前缀；Logto 用户 ID 里没有冒号，不会混 */
-const AGENT_PREFIX = 'agent:';
+/** 发布、存草稿时按产品排队用的锁：避免同时发两条把「一个版本一条」绕过去，也避免存草稿时互相覆盖 */
+export const PUBLISH_LOCK = 'announcements_publish';
 
 /** 同一个 agent 连续 24 小时最多发几条给所有人的公告；试发不算 */
 const PUBLISHER_DAILY_LIMIT = 3;
 
 /** 其中带礼物的最多几条 */
 const PUBLISHER_DAILY_GIFT_LIMIT = 1;
-
-/** agent 名字对应的发布人标识 */
-export function agentAuthor(name: string): string {
-  return AGENT_PREFIX + name;
-}
 
 /** 查账号注册时间；没配 Logto M2M 凭证时为 null，这时只给老账号的礼物谁都领不了 */
 const lookupCreatedAt =
@@ -341,7 +334,7 @@ export async function publishAnnouncement(input: PublishAnnouncement, author: st
     if (endsAt !== null && endsAt <= now) {
       throw badRequest('结束时间已经过了');
     }
-    if (input.recipients === null && author.startsWith(AGENT_PREFIX)) {
+    if (input.recipients === null && isAgentAuthor(author)) {
       await assertPublisherQuota(tx, author, gift !== null, now);
     }
     const storage = env.avatarStorage;
@@ -433,7 +426,7 @@ async function toAdminDTOs(rows: readonly AnnouncementRow[]): Promise<AdminAnnou
       audience: row.audience,
       recipientCount: recipientStats.find((item) => item.id === row.id)?.total ?? 0,
       createdAt: row.createdAt.toISOString(),
-      isByAgent: row.createdBy.startsWith(AGENT_PREFIX),
+      isByAgent: isAgentAuthor(row.createdBy),
       endsAt: row.endsAt?.toISOString() ?? null,
       stoppedAt: row.stoppedAt?.toISOString() ?? null,
       stats: {

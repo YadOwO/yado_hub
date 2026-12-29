@@ -5,6 +5,7 @@
 
 ```bash
 node tools/announce/announce.mjs check 草稿.json --to cn,us                    # 显示内容和确认码，不发送
+node tools/announce/announce.mjs draft 草稿.json --to cn,us                    # 存成管理端的草稿，由用户改、选人、发布
 node tools/announce/announce.mjs trial 草稿.json --to cn,us                    # 试发，只有管理员自己收得到，一天后结束
 node tools/announce/announce.mjs publish 草稿.json --to cn,us --code <确认码>  # 发给所有人
 node tools/announce/announce.mjs list --to cn,us                               # 最近的公告和总数
@@ -14,7 +15,11 @@ node tools/announce/announce.mjs stop <公告 ID> --to cn,us                    
 确认码由内容、视频图片和发到哪几台算出来，改过任何一处都要重新 `check`、重新给用户看。
 有一台没成功时，用同一份草稿原样重跑 `publish`：已经发成功的那台返回原来那条，不会多发。
 
-## 草稿
+`draft` 存进管理端「公告」页最上面的「草稿」，用户点开就是填好的「写公告」，可以改、可以指定用户，发布后草稿自动消失。
+草稿不受下面代发的上限限制，因为最后是用户自己发。用户改过的草稿不能再用命令覆盖，已经发布的也不能再存。
+`drafts` 看还没发的草稿。
+
+## 草稿文件
 
 ```json
 {

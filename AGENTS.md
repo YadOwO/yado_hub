@@ -101,7 +101,7 @@ middleware/                     请求级横切逻辑（鉴权、管理员、限
 - 例外：`/v1/agents` 下的同步接口只给 Mac 上的 agentd 调用，挂 `requireMachine`（机器凭证），不挂 Logto
   鉴权。凭证只在 `AGENT_MACHINE_TOKENS` 存 sha256；不要把其他接口挂到机器凭证上。
 - 例外：`/v1/announcement-publisher` 给用户的 agent 代发公告用，挂 `requireAnnouncementPublisher`，凭证在 `ANNOUNCEMENT_PUBLISHER_TOKENS`
-  （只存 sha256，和 `AGENT_MACHINE_TOKENS` 互不通用）。只能发、停用、看总数：不要加会返回用户 ID、用户资料的接口，不要让它点名发给别的用户，
+  （只存 sha256，和 `AGENT_MACHINE_TOKENS` 互不通用）。只能存草稿、发、停用、看总数：不要加会返回用户 ID、用户资料的接口，不要让它点名发给别的用户，
   不要放宽礼物上限和每天的额度（`schemas.ts` 的 `PUBLISHER_*`、`service.ts` 的 `PUBLISHER_DAILY_*`），除非用户明确要求。
 - 例外：`/v1/exchange-rates` 下是公开的汇率数据，不含任何用户数据，不挂鉴权（没登录、离线模式的用户也要记外币账）；
   不要往这个模块里加按用户读写的接口。
