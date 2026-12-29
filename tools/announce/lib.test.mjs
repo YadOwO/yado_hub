@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 
-import { confirmCode, contentCode, describeDraft, isSameAnnouncement, mapMedia, parseDraft } from './lib.mjs';
+import { confirmCode, contentCode, describeConflict, describeDraft, isSameAnnouncement, mapMedia, parseDraft } from './lib.mjs';
 
 const base = { type: 'greeting', texts: { 'zh-Hans': { title: '新年快乐' } } };
 const parse = (overrides = {}) => parseDraft(JSON.stringify({ ...base, ...overrides }));
@@ -102,5 +102,18 @@ describe('服务器返回的是不是要发的那份', () => {
     for (const [key, value] of Object.entries(changes)) {
       assert.equal(isSameAnnouncement({ ...expected, [key]: value }, expected), false, key);
     }
+  });
+});
+
+describe('用户改过的草稿', () => {
+  it('打印现在的内容和再存一次要带的时间；标题还空着、只传了一台的视频也不出错', () => {
+    const text = describeConflict({
+      id: 'a', product: 'yadoa', type: 'feature', targets: ['cn'], texts: { 'zh-Hans': { title: '', body: '用户改的' } },
+      media: { cn: { 'zh-Hans': { light: { videoUrl: 'https://x/a.mp4', imageUrl: 'https://x/a.png' }, dark: null } } },
+      action: null, gift: null, minVersion: '1.8', endsAt: null, trialIds: {}, updatedAt: '2026-12-29T09:42:26.412Z',
+    });
+    assert.match(text, /用户改的/);
+    assert.match(text, /视频：简体/);
+    assert.match(text, /--seen 2026-12-29T09:42:26\.412Z/);
   });
 });

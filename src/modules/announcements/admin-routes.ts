@@ -129,7 +129,7 @@ app.openapi(
     responses: {
       200: { description: '已存好', content: { 'application/json': { schema: AnnouncementDraftSchema } } },
       400: jsonError('参数校验失败'),
-      409: jsonError('已经发布过、用户改过 agent 不能再改，或草稿太多，code 为 ANNOUNCEMENT_DRAFT_CONFLICT'),
+      409: jsonError('已经发布过，或草稿太多，code 为 ANNOUNCEMENT_DRAFT_CONFLICT'),
       ...authErrors,
     },
   }),

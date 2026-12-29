@@ -38,9 +38,17 @@ export async function listDrafts(product: ProductCode): Promise<AnnouncementDraf
 /**
  * 存草稿：没有就新建，有就整份换掉。
  *
- * @throws 409 这个 ID 已经发布过；用户改过的草稿 agent 再来改；草稿太多
+ * 用户改过的草稿，agent 要带上看到的那一版的时间才能换掉，免得没看过就盖掉用户写的。
+ *
+ * @param seenUpdatedAt agent 看到的那一版的 `updatedAt`；管理员存时不用
+ * @throws 409 这个 ID 已经发布过；用户改过、agent 没看过现在这一版；草稿太多
  */
-export async function saveDraft(id: string, content: AnnouncementDraftContent, author: string): Promise<AnnouncementDraftDTO> {
+export async function saveDraft(
+  id: string,
+  content: AnnouncementDraftContent,
+  author: string,
+  seenUpdatedAt: string | null = null,
+): Promise<AnnouncementDraftDTO> {
   const { product } = content;
   const row = await db.transaction(async (tx) => {
     await lockUserScope(tx, PUBLISH_LOCK, product);
@@ -54,8 +62,12 @@ export async function saveDraft(id: string, content: AnnouncementDraftContent, a
       if ((total?.value ?? 0) >= MAX_DRAFTS) {
         throw announcementDraftConflict(`草稿最多存 ${MAX_DRAFTS} 份，先删掉不用的`);
       }
-    } else if (isAgentAuthor(author) && existing.updatedBy !== author) {
-      throw announcementDraftConflict('用户改过这份草稿，不能再覆盖');
+    } else if (
+      isAgentAuthor(author) &&
+      existing.updatedBy !== author &&
+      (seenUpdatedAt === null || new Date(seenUpdatedAt).getTime() !== existing.updatedAt.getTime())
+    ) {
+      throw announcementDraftConflict('用户改过这份草稿，先看过现在的内容再改');
     }
     const [saved] = await tx
       .insert(announcementDrafts)

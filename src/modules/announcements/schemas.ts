@@ -237,6 +237,15 @@ export const AnnouncementDraftContentSchema = z.object({
 /** 存草稿的请求 */
 export const SaveAnnouncementDraftSchema = AnnouncementDraftContentSchema.openapi('SaveAnnouncementDraft');
 
+/** agent 存草稿的请求 */
+export const PublisherSaveAnnouncementDraftSchema = AnnouncementDraftContentSchema.extend({
+  seenUpdatedAt: z.iso
+    .datetime()
+    .nullable()
+    .default(null)
+    .openapi({ description: '要改用户改过的草稿时必填：看到的那一版的 updatedAt，对不上说明用户又改过' }),
+}).openapi('PublisherSaveAnnouncementDraft');
+
 /** 草稿的内容 */
 export type AnnouncementDraftContent = z.infer<typeof AnnouncementDraftContentSchema>;
 

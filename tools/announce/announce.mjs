@@ -10,7 +10,7 @@ import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { parseArgs } from 'node:util';
 
-import { AnnounceError, confirmCode, contentCode, describeDraft, describeSent, formatTime, isSameAnnouncement, mapMedia, parseDraft, readMediaFile } from './lib.mjs';
+import { AnnounceError, confirmCode, contentCode, describeConflict, describeDraft, describeSent, formatTime, isSameAnnouncement, mapMedia, parseDraft, readMediaFile } from './lib.mjs';
 
 /** 能发的服务器；写死地址，凭证不会发到别处 */
 const SERVERS = {
@@ -31,6 +31,7 @@ const USAGE = `用法：
   announce.mjs trial <草稿.json> --to cn,us                        试发：只有用户自己的账号收得到；正式发布前必须先试发
   announce.mjs publish <草稿.json> --to cn,us --code <确认码>      发给所有人；确认码来自 check
   announce.mjs draft <草稿.json> --to cn,us                        存成管理端的草稿，由用户改、选发给谁、发布
+                                                                   用户改过的会先打印现在的内容，看过后加 --seen <时间> 再存
   announce.mjs drafts --to us                                      管理端里还没发的草稿
   announce.mjs list --to cn [--limit 10]                           最近的公告和总数
   announce.mjs stop <公告 ID> --to cn,us                           停用，不能恢复`;
@@ -77,7 +78,7 @@ async function call(target, path, { method = 'GET', json, file } = {}) {
   const body = await response.json().catch(() => null);
   if (!response.ok) {
     const details = body?.details === undefined ? '' : ` ${JSON.stringify(body.details)}`;
-    throw new AnnounceError(`${SERVERS[target].name}返回 ${response.status}：${body?.message ?? '没有说明'}${details}`);
+    throw Object.assign(new AnnounceError(`${SERVERS[target].name}返回 ${response.status}：${body?.message ?? '没有说明'}${details}`), { code: body?.code });
   }
   return body;
 }
@@ -90,8 +91,21 @@ function uploadMedia(target, draft, draftPath) {
   });
 }
 
-/** 存成管理端的草稿：视频图片每台各传一份，草稿只存一处（线上是美国 hub，dev 是 dev hub） */
-async function saveDraft(targets, draft, draftPath) {
+/** 草稿存在哪台：线上只存在美国 hub，dev 存在 dev hub */
+const draftServer = (targets) => (targets.includes('dev') ? 'dev' : 'us');
+
+/** 管理端里还没发的草稿 */
+async function fetchDrafts(targets) {
+  const { items } = await call(draftServer(targets), '/drafts?product=yadoa');
+  return items;
+}
+
+/**
+ * 存成管理端的草稿：视频图片每台各传一份，草稿只存一处。
+ *
+ * 用户改过的草稿，没带对看到的那一版的时间就存不进去：报错里写上现在的内容和怎么再存，不会没看过就盖掉。
+ */
+async function saveDraft(targets, draft, draftPath, seenUpdatedAt) {
   // 管理端里 dev 的代号也是 us
   const serverId = (target) => (target === 'dev' ? 'us' : target);
   const media = {};
@@ -101,10 +115,15 @@ async function saveDraft(targets, draft, draftPath) {
     }
   }
   const { id, ...content } = draft;
-  await call(targets.includes('dev') ? 'dev' : 'us', `/drafts/${id}`, {
-    method: 'POST',
-    json: { ...content, targets: targets.map(serverId), trialIds: {}, media: draft.media === null ? null : media },
-  });
+  try {
+    await call(draftServer(targets), `/drafts/${id}`, {
+      method: 'POST',
+      json: { ...content, targets: targets.map(serverId), trialIds: {}, media: draft.media === null ? null : media, seenUpdatedAt },
+    });
+  } catch (error) {
+    const current = error.code === 'ANNOUNCEMENT_DRAFT_CONFLICT' ? (await fetchDrafts(targets)).find((item) => item.id === id) : undefined;
+    throw current === undefined ? error : new AnnounceError(`${error.message}\n${describeConflict(current)}`);
+  }
 }
 
 /** 挨台执行，一台失败不影响下一台；有失败时退出码为 1 */
@@ -164,7 +183,7 @@ function saveTrial(path, target, trial) {
 async function main() {
   const { values, positionals } = parseArgs({
     allowPositionals: true,
-    options: { to: { type: 'string' }, code: { type: 'string' }, limit: { type: 'string', default: '10' } },
+    options: { to: { type: 'string' }, code: { type: 'string' }, limit: { type: 'string', default: '10' }, seen: { type: 'string' } },
   });
   const [command, subject] = positionals;
   if (command === 'setup') {
@@ -181,7 +200,7 @@ async function main() {
     });
   }
   if (command === 'drafts') {
-    const { items } = await call(targets.includes('dev') ? 'dev' : 'us', '/drafts?product=yadoa');
+    const items = await fetchDrafts(targets);
     console.log(items.length === 0 ? '没有草稿' : items.map((item) => `${item.id}  ${item.isByAgent ? 'Agent 写的' : '用户写的'}「${item.texts['zh-Hans']?.title || '没写标题'}」 ${formatTime(item.updatedAt)}改`).join('\n'));
     return;
   }
@@ -193,7 +212,7 @@ async function main() {
   }
   const draft = loadDraft(subject);
   if (command === 'draft') {
-    await saveDraft(targets, draft, subject);
+    await saveDraft(targets, draft, subject, values.seen ?? null);
     const host = targets.includes('dev') ? 'dev-console' : 'console';
     console.log(`${describeDraft(draft, [])}\n✓ 已存成草稿：https://${host}.yado1225.top/announcements`);
     return;

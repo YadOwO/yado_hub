@@ -154,6 +154,13 @@ export function describeDraft(draft, targetNames) {
   return lines.join('\n');
 }
 
+/** 用户改过的草稿存不进去时给 agent 看的：服务器上现在的内容，和看过之后怎么再存 */
+export function describeConflict(current) {
+  const media = current.media?.us ?? current.media?.cn ?? null;
+  return `现在的内容（${formatTime(current.updatedAt)}改）：\n${describeDraft({ ...current, media }, [])}\n` +
+    `先把用户改的地方抄进草稿文件，再加 --seen ${current.updatedAt} 存一次`;
+}
+
 /** 一条已发公告的状态和总数，一行 */
 export function describeSent(item, now = new Date()) {
   const state = item.stoppedAt !== null ? '已停用' : item.endsAt !== null && new Date(item.endsAt) <= now ? '已结束' : '生效中';
