@@ -14,6 +14,7 @@ import { countAgentInbox, countOpenIdeas } from '../agents/service.js';
 import announcementAdminRoutes from '../announcements/admin-routes.js';
 import feedbackAdminRoutes from '../feedback/admin-routes.js';
 import { countPendingTickets } from '../feedback/service.js';
+import skinAdminRoutes from '../skins/admin-routes.js';
 import adminUsersRoutes from './users-routes.js';
 
 /** 管理端子应用，由主应用挂载到 /v1/admin */
@@ -73,6 +74,9 @@ app.route('/agents', agentAdminRoutes);
 
 /** 公告管理：/v1/admin/announcements/... */
 app.route('/announcements', announcementAdminRoutes);
+
+/** 皮肤管理：/v1/admin/skins/... */
+app.route('/skins', skinAdminRoutes);
 
 /** 用户资料查询：POST /v1/admin/users/lookup */
 app.route('/users', adminUsersRoutes);

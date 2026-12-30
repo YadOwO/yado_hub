@@ -637,6 +637,23 @@ export const announcementReceipts = yadoHubSchema.table(
   ],
 );
 
+/**
+ * 各产品现在显示哪个皮肤（节日装饰），每个产品一行；没有这一行就是什么都不显示。
+ * 皮肤画在 App 里，这里只存用哪个；两台服务器各存各的。
+ */
+export const appSkins = yadoHubSchema.table('app_skins', {
+  /** 产品代号，见 config/products.ts */
+  product: text('product').primaryKey(),
+  /** 皮肤代号，见 modules/skins/schemas.ts 的 SKIN_IDS；null 表示什么都不显示 */
+  skin: text('skin'),
+  /** 显示到哪一天（含），按手机当地的日期算；null 表示一直显示到有人改 */
+  lastDay: date('last_day', { mode: 'string' }),
+  /** 最后是谁改的：管理员的 Logto 用户 ID */
+  updatedBy: text('updated_by').notNull(),
+  /** 最后什么时候改的 */
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
 /** 公告草稿行 */
 export type AnnouncementDraftRow = typeof announcementDrafts.$inferSelect;
 

@@ -65,6 +65,7 @@ modules/exchange-rates/         汇率 GET /v1/exchange-rates/latest：公开接
                                 Frankfurter 重新取（sources.ts），取不到时用 EXCHANGE_RATES_MIRROR_URL（另一台 hub）；整表存 exchange_rate_snapshots
 modules/announcements/          公告 /v1/announcements：管理端发布，App 打开时弹出。没登录只能取发给所有人的、只记总数；登录后按人记看过没有、点了什么。
                                 礼物由 hub 判断能不能领，再调 yado_ai 的内部接口入账；视频和图片存头像同一个桶
+modules/skins/                  皮肤（节日装饰）/v1/skins：管理端指定显示哪个、到哪天，App 打开和回到前台时来取；皮肤画在 App 里，能选的登记在 schemas.ts 的 SKIN_IDS
 modules/profile/                个人资料 /v1/profile：换头像（App 交 JPEG，hub 存对象存储（广州阿里云 OSS、美国腾讯云 COS）→ 审核 → 写 Logto → 删旧头像）、改昵称（审核 → 写 Logto）；
                                 配了 CONTENT_MODERATION_*（只有广州）时先过阿里云内容安全再写，审核记录存 content_moderation_records（180 天）；
                                 Logto 账户中心里头像、昵称对用户只读，只能经这里改
@@ -107,6 +108,7 @@ middleware/                     请求级横切逻辑（鉴权、管理员、限
   不要往这个模块里加按用户读写的接口。
 - 例外：`/v1/announcements/{product}` 和 `/v1/announcements/{product}/{id}/guest-events` 不挂鉴权（没登录的人也要收到公告），
   只返回发给所有人的公告、只加总数；不要让它们收账号或设备标识，也不要返回点名发送的公告。
+- 例外：`/v1/skins/{product}` 不挂鉴权（没登录的人也要看到节日装饰），只返回皮肤代号和日期，不要让它收账号或设备标识。
 - `requireAuth` 会拒绝注销名单（`yado_hub.deleted_users`）里的用户；只有 `/v1/account` 下的注销相关接口（`DELETE /v1/account`、
   注销前验证身份、注销前数据汇总）用 `requireAuthIncludingDeleted`，使注销中途失败的用户可以重新验证并重试。
   注销的步骤失败要立即停下并返回错误，不要吞掉错误继续删 Logto 用户。

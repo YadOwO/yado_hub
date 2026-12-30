@@ -62,6 +62,11 @@ src/
     │   ├── drafts.ts           公告草稿，管理端和 agent 共用
     │   ├── publisher-routes.ts agent 代发：/v1/announcement-publisher/...
     │   └── admin-routes.ts     管理端：/v1/admin/announcements/...
+    ├── skins/                  皮肤（节日装饰）/v1/skins
+    │   ├── schemas.ts          请求与响应契约，各产品能选的皮肤（SKIN_IDS）
+    │   ├── service.ts          设置（app_skins）读写、到期判断、填写检查
+    │   ├── routes.ts           GET /v1/skins/{product}，不用登录
+    │   └── admin-routes.ts     管理端：GET、POST /v1/admin/skins/{product}
     ├── profile/                个人资料 /v1/profile：换头像、改昵称，广州先过内容审核
     │   ├── avatar.ts           换头像（存对象存储 → 审核 → 写 Logto → 删旧头像）、注销时删头像（不依赖数据库与环境变量，可单独测试）
     │   ├── name.ts             改昵称（审核 → 写 Logto，不依赖数据库与环境变量，可单独测试）
@@ -109,6 +114,7 @@ pnpm run dev
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
+| GET | `/v1/skins/{product}` | 现在显示哪个皮肤、到哪天，不用登录；`skin` 为 null 时什么都不显示 |
 | GET | `/v1/announcements/{product}?version=&language=` | 公告：只有发给所有人的，见下文「公告」 |
 | POST | `/v1/announcements/{product}/{id}/guest-events` | 没登录的人看到、点了公告，只加总数 |
 | GET | `/v1/exchange-rates/latest` | 最新汇率表（USD 为基准，汇率是十进制字符串），带 `Cache-Control: public, max-age=3600`，见下文「汇率」 |
