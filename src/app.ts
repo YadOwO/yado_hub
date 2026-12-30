@@ -20,6 +20,7 @@ import exchangeRatesRoutes from './modules/exchange-rates/routes.js';
 import feedbackRoutes from './modules/feedback/routes.js';
 import linksRoutes from './modules/links/routes.js';
 import profileRoutes from './modules/profile/routes.js';
+import skinRoutes from './modules/skins/routes.js';
 import { handleError } from './shared/errors.js';
 import { createApp } from './shared/openapi.js';
 
@@ -84,6 +85,8 @@ app.route('/v1/profile', profileRoutes);
 app.route('/v1/exchange-rates', exchangeRatesRoutes);
 // 公告：没登录也能收到（只有发给所有人的），登录后走 /mine、记看过没有、领礼物
 app.route('/v1/announcements', announcementRoutes);
+// 皮肤（节日装饰）：公开数据，不需要登录，管理端在 /v1/admin/skins
+app.route('/v1/skins', skinRoutes);
 // agent 代发公告：用单独的机器凭证，只能发、停用、看总数
 app.route('/v1/announcement-publisher', announcementPublisherRoutes);
 // agent 同步接口用机器凭证鉴权，只给 Mac 上的 agentd 用；管理端在 /v1/admin/agents

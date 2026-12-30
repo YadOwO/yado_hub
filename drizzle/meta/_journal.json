@@ -92,6 +92,13 @@
       "when": 1798533372897,
       "tag": "0012_announcement_trial",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1798615955603,
+      "tag": "0013_app_skins",
+      "breakpoints": true
     }
   ]
 }
