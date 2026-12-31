@@ -1,0 +1,838 @@
+/* 版式：手机上单栏居中——大号 logo、标题、圆角表单卡片；
+   桌面端左右分栏，左表单，右侧是常暗的展示区，logo 带一圈沿笔迹散开的回声线。
+   配色与字体沿用 my.yado1225.top：苹果式的纯黑 / 浅灰白、紧字距标题、等宽小标签、毛玻璃胶囊。 */
+:root {
+  --bg: #F5F5F7;
+  --fg: #1D1D1F;
+  --muted: #6E6E73;
+  --line: rgba(0, 0, 0, 0.08);
+  --surface: #FFFFFF;
+  --surface-border: rgba(0, 0, 0, 0.06);
+  --surface-shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 16px 48px rgba(0, 0, 0, 0.06);
+  --field: #F5F5F7;
+  --field-border: rgba(0, 0, 0, 0.1);
+  --field-focus: rgba(0, 0, 0, 0.55);
+  --ring: rgba(0, 0, 0, 0.07);
+  --primary: #1D1D1F;
+  --on-primary: #FFFFFF;
+  --danger: #D70015;
+  --danger-ring: rgba(215, 0, 21, 0.12);
+  --glass: rgba(255, 255, 255, 0.6);
+  --glass-border: rgba(0, 0, 0, 0.06);
+  --panel: #0B0B0C;
+  --panel-border: rgba(0, 0, 0, 0.06);
+  --panel-ink: #F5F5F7;
+  --panel-muted: rgba(245, 245, 247, 0.45);
+
+  --font-sans: -apple-system, BlinkMacSystemFont, "Inter", "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", Roboto, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --ease: cubic-bezier(0.22, 0.8, 0.2, 1);
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #000000;
+    --fg: #F5F5F7;
+    --muted: #A1A1A6;
+    --line: rgba(255, 255, 255, 0.1);
+    --surface: #111111;
+    --surface-border: rgba(255, 255, 255, 0.07);
+    --surface-shadow: none;
+    --field: #000000;
+    --field-border: rgba(255, 255, 255, 0.12);
+    --field-focus: rgba(255, 255, 255, 0.55);
+    --ring: rgba(255, 255, 255, 0.1);
+    --primary: #F5F5F7;
+    --on-primary: #000000;
+    --danger: #FF453A;
+    --danger-ring: rgba(255, 69, 58, 0.2);
+    --glass: rgba(255, 255, 255, 0.05);
+    --glass-border: rgba(255, 255, 255, 0.1);
+    --panel: #0B0B0C;
+    --panel-border: rgba(255, 255, 255, 0.08);
+    color-scheme: dark;
+  }
+}
+
+:root[data-theme="dark"] {
+  --bg: #000000;
+  --fg: #F5F5F7;
+  --muted: #A1A1A6;
+  --line: rgba(255, 255, 255, 0.1);
+  --surface: #111111;
+  --surface-border: rgba(255, 255, 255, 0.07);
+  --surface-shadow: none;
+  --field: #000000;
+  --field-border: rgba(255, 255, 255, 0.12);
+  --field-focus: rgba(255, 255, 255, 0.55);
+  --ring: rgba(255, 255, 255, 0.1);
+  --primary: #F5F5F7;
+  --on-primary: #000000;
+  --danger: #FF453A;
+  --danger-ring: rgba(255, 69, 58, 0.2);
+  --glass: rgba(255, 255, 255, 0.05);
+  --glass-border: rgba(255, 255, 255, 0.1);
+  --panel: #0B0B0C;
+  --panel-border: rgba(255, 255, 255, 0.08);
+  color-scheme: dark;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  min-height: 100dvh;
+  background: var(--bg);
+  color: var(--fg);
+  font: 400 16px/1.5 var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color 0.4s var(--ease), color 0.4s var(--ease);
+}
+
+[hidden] {
+  display: none !important;
+}
+
+.defs {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+/* ---------- 骨架 ---------- */
+
+.page {
+  min-height: 100vh;
+  min-height: 100dvh;
+}
+
+.auth {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  min-height: 100dvh;
+  padding-block: max(12px, env(safe-area-inset-top, 0px)) max(32px, calc(env(safe-area-inset-bottom, 0px) + 20px));
+  padding-left: max(20px, env(safe-area-inset-left, 0px));
+  padding-right: max(20px, env(safe-area-inset-right, 0px));
+}
+
+.topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 52px;
+}
+
+.brand {
+  display: none;
+  color: var(--fg);
+}
+
+.brand svg {
+  display: block;
+  width: 44px;
+  height: auto;
+}
+
+.auth-body {
+  flex: 1;
+  width: 100%;
+  max-width: 400px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 28px;
+  padding-block: 12px 0;
+}
+
+/* ---------- 毛玻璃胶囊：语言 / 深浅色 ---------- */
+
+.toolbar {
+  display: inline-flex;
+  align-items: center;
+  margin-left: auto;
+  padding: 3px;
+  border: 1px solid var(--glass-border);
+  border-radius: 999px;
+  background: var(--glass);
+  -webkit-backdrop-filter: blur(20px) saturate(1.4);
+  backdrop-filter: blur(20px) saturate(1.4);
+}
+
+.tool {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 40px;
+  height: 34px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: var(--muted);
+  font: 500 12px/1 var(--font-sans);
+  letter-spacing: 0.08em;
+  cursor: pointer;
+  transition: color 0.2s, background-color 0.2s;
+}
+
+.tool svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+
+.tool:hover {
+  color: var(--fg);
+}
+
+.tool:focus-visible {
+  outline: 1.5px solid var(--fg);
+  outline-offset: 0;
+}
+
+.tool-sep {
+  width: 1px;
+  height: 14px;
+  background: var(--line);
+}
+
+/* 深色下显示太阳（点了切浅色），浅色下显示月亮 */
+.icon-moon {
+  display: none;
+}
+
+:root[data-theme="light"] .icon-sun {
+  display: none;
+}
+
+:root[data-theme="light"] .icon-moon {
+  display: block;
+}
+
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) .icon-sun {
+    display: none;
+  }
+
+  :root:not([data-theme="dark"]) .icon-moon {
+    display: block;
+  }
+}
+
+/* ---------- 主视觉 ---------- */
+
+.hero-mark {
+  display: flex;
+  justify-content: center;
+  color: var(--fg);
+}
+
+/* 视窗比 logo 四周各多出一圈，留给回声线；logo 本身约 120px 宽 */
+.hero-mark svg {
+  width: 160px;
+  height: auto;
+  margin-block: -24px -16px;
+  overflow: visible;
+}
+
+/* 整个 logo 一笔写出：三段同时下笔，各自按自身长度归一 */
+.pen {
+  stroke-dasharray: 1 2;
+  stroke-dashoffset: 0;
+  animation: pen 1.3s var(--ease) 0.15s both;
+}
+
+@keyframes pen {
+  from { stroke-dashoffset: 1; }
+  to { stroke-dashoffset: 0; }
+}
+
+/* ---------- 标题 ---------- */
+
+.view {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.intro {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  text-align: center;
+  animation: rise 0.7s var(--ease) 0.25s both;
+}
+
+.eyebrow {
+  margin: 0;
+  color: var(--muted);
+  font: 500 11px/1 var(--font-mono);
+  letter-spacing: 0.3em;
+  text-transform: uppercase;
+}
+
+.intro h1 {
+  margin: 0;
+  font: 600 32px/1.15 var(--font-sans);
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+}
+
+:lang(en) .intro h1 {
+  letter-spacing: -0.035em;
+}
+
+.lede {
+  margin: 0;
+  max-width: 30em;
+  color: var(--muted);
+  font-size: 15px;
+  line-height: 1.6;
+  text-wrap: balance;
+}
+
+/* ---------- 卡片与表单 ---------- */
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  padding: 24px 20px;
+  border: 1px solid var(--surface-border);
+  border-radius: 24px;
+  background: var(--surface);
+  box-shadow: var(--surface-shadow);
+  animation: rise 0.7s var(--ease) 0.35s both;
+  transition: background-color 0.4s var(--ease), border-color 0.4s var(--ease);
+}
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.label-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+/* 「忘记密码？」在 DOM 里排在密码框后面（Tab 顺序），显示在标签那一行的右边 */
+#field-password {
+  position: relative;
+}
+
+#forgot {
+  position: absolute;
+  top: 0;
+  right: 0;
+  line-height: 21px;
+}
+
+.field label {
+  color: var(--fg);
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.control {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.control input {
+  width: 100%;
+  min-width: 0;
+  height: 50px;
+  margin: 0;
+  padding: 0 14px;
+  border: 1px solid var(--field-border);
+  border-radius: 14px;
+  outline: none;
+  background: var(--field);
+  color: var(--fg);
+  font: 400 16px/1.2 var(--font-sans);
+  caret-color: var(--fg);
+  -webkit-appearance: none;
+  appearance: none;
+  transition: border-color 0.2s, box-shadow 0.2s, background-color 0.4s var(--ease);
+}
+
+#password,
+#confirm {
+  padding-right: 52px;
+}
+
+.control input:focus {
+  border-color: var(--field-focus);
+  box-shadow: 0 0 0 4px var(--ring);
+}
+
+.control input:-webkit-autofill,
+.control input:-webkit-autofill:focus {
+  -webkit-text-fill-color: var(--fg);
+  -webkit-box-shadow: 0 0 0 100px var(--field) inset;
+  box-shadow: 0 0 0 100px var(--field) inset;
+}
+
+.field.is-invalid .control input {
+  border-color: var(--danger);
+}
+
+.field.is-invalid .control input:focus {
+  box-shadow: 0 0 0 4px var(--danger-ring);
+}
+
+.note {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.note:empty {
+  display: none;
+}
+
+.field.is-invalid .note {
+  color: var(--danger);
+}
+
+/* 显示 / 隐藏密码：线条眼睛，显示时去掉斜线 */
+.reveal {
+  position: absolute;
+  right: 5px;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.reveal svg {
+  width: 20px;
+  height: 20px;
+}
+
+.reveal .slash {
+  transition: opacity 0.2s;
+}
+
+.reveal[aria-pressed="true"] .slash {
+  opacity: 0;
+}
+
+.reveal:hover {
+  color: var(--fg);
+}
+
+.reveal:focus-visible {
+  outline: 1.5px solid var(--fg);
+  outline-offset: -4px;
+}
+
+.form-error {
+  margin: 0;
+  color: var(--danger);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.form-error:empty {
+  display: none;
+}
+
+/* ---------- 按钮 ---------- */
+
+.primary,
+.outline {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  min-height: 50px;
+  padding: 0 20px;
+  border-radius: 14px;
+  font: 600 16px/1.2 var(--font-sans);
+  text-decoration: none;
+  cursor: pointer;
+  transition: transform 0.2s var(--ease), opacity 0.2s, background-color 0.4s var(--ease), color 0.4s var(--ease);
+}
+
+.primary {
+  margin-top: 4px;
+  border: 0;
+  background: var(--primary);
+  color: var(--on-primary);
+}
+
+.primary:hover {
+  opacity: 0.88;
+}
+
+.outline {
+  grid-auto-flow: column;
+  gap: 10px;
+  border: 1px solid var(--field-border);
+  background: var(--field);
+  color: var(--fg);
+}
+
+.outline:hover {
+  border-color: var(--field-focus);
+}
+
+.outline img {
+  width: 20px;
+  height: 20px;
+  object-fit: contain;
+}
+
+.primary:active,
+.outline:active {
+  transform: scale(0.985);
+}
+
+.primary:focus-visible,
+.outline:focus-visible {
+  outline: 2px solid var(--fg);
+  outline-offset: 3px;
+}
+
+.primary > * {
+  grid-area: 1 / 1;
+  transition: opacity 0.2s;
+}
+
+.primary .spinner,
+.primary .tick {
+  width: 22px;
+  height: 22px;
+  opacity: 0;
+}
+
+.primary.is-busy,
+.primary.is-done {
+  cursor: default;
+  opacity: 1;
+}
+
+.primary.is-busy .label,
+.primary.is-done .label,
+.primary.is-done .spinner {
+  opacity: 0;
+}
+
+.primary.is-busy .spinner,
+.primary.is-done .tick {
+  opacity: 1;
+}
+
+.spinner circle {
+  stroke-dasharray: 0.28 1;
+  transform-origin: center;
+  animation: spin 0.9s linear infinite;
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+.tick path {
+  stroke-dasharray: 1 2;
+  stroke-dashoffset: 1;
+}
+
+.primary.is-done .tick path {
+  animation: pen 0.3s var(--ease) forwards;
+}
+
+/* ---------- 次要信息 ---------- */
+
+.social {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.social-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.divider {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin: 0;
+  color: var(--muted);
+  font: 500 11px/1 var(--font-mono);
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+}
+
+.divider::before,
+.divider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--line);
+}
+
+.switch {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: baseline;
+  gap: 6px;
+  margin: 0;
+  color: var(--muted);
+  font-size: 14px;
+  animation: rise 0.7s var(--ease) 0.45s both;
+}
+
+.link {
+  margin: 0;
+  padding: 8px 2px;
+  border: 0;
+  background: none;
+  color: var(--fg);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  text-decoration-color: var(--line);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 5px;
+  cursor: pointer;
+  transition: text-decoration-color 0.2s;
+}
+
+.link:hover {
+  text-decoration-color: currentColor;
+}
+
+.quiet-link {
+  color: var(--muted);
+  font-size: 13px;
+  text-decoration: none;
+}
+
+.quiet-link:hover {
+  color: var(--fg);
+}
+
+.link:focus-visible,
+.quiet-link:focus-visible,
+.terms a:focus-visible {
+  outline: 1.5px solid var(--fg);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.terms {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.6;
+  text-align: center;
+}
+
+.terms a {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* ---------- 桌面展示区 ---------- */
+
+.showcase {
+  display: none;
+}
+
+@media (min-width: 960px) {
+  .page {
+    display: grid;
+    grid-template-columns: minmax(460px, 1fr) minmax(0, 1.15fr);
+    gap: 16px;
+    padding: 16px;
+  }
+
+  .auth {
+    min-height: calc(100vh - 32px);
+    padding: 8px 24px 24px;
+  }
+
+  .brand {
+    display: block;
+  }
+
+  .hero-mark {
+    display: none;
+  }
+
+  .intro {
+    align-items: flex-start;
+    text-align: left;
+  }
+
+  .intro h1 {
+    font-size: 40px;
+  }
+
+  .switch {
+    justify-content: flex-start;
+  }
+
+  .card {
+    padding: 28px;
+  }
+
+  .showcase {
+    position: sticky;
+    top: 16px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    height: calc(100vh - 32px);
+    min-height: 560px;
+    padding: 40px 44px;
+    overflow: hidden;
+    border: 1px solid var(--panel-border);
+    border-radius: 28px;
+    background: var(--panel);
+    color: var(--panel-ink);
+  }
+
+  .showcase-tag {
+    position: relative;
+    margin: 0;
+    color: var(--panel-muted);
+    font: 500 12px/1 var(--font-mono);
+    letter-spacing: 0.3em;
+  }
+
+  .echoes {
+    position: absolute;
+    inset: 6% 4% 18%;
+    width: 92%;
+    height: 76%;
+    overflow: visible;
+  }
+
+  .motto {
+    position: relative;
+    margin: 0;
+    font: 600 clamp(44px, 5vw, 72px)/1.02 var(--font-sans);
+    letter-spacing: -0.02em;
+  }
+
+  :lang(en) .motto {
+    letter-spacing: -0.045em;
+  }
+}
+
+/* 回声线：沿 logo 的笔迹上下错开，越远越淡，logo 写完后依次浮现 */
+.echo {
+  stroke-dasharray: 1 2;
+  animation: pen 1.6s var(--ease) both;
+}
+
+.e1 { transform: translate(-5px, 18px); opacity: 0.3; animation-delay: 0.9s; }
+.e2 { transform: translate(-10px, 36px); opacity: 0.22; animation-delay: 0.98s; }
+.e3 { transform: translate(-15px, 54px); opacity: 0.16; animation-delay: 1.06s; }
+.e4 { transform: translate(-20px, 72px); opacity: 0.11; animation-delay: 1.14s; }
+.e5 { transform: translate(-25px, 90px); opacity: 0.07; animation-delay: 1.22s; }
+.e6 { transform: translate(-30px, 108px); opacity: 0.045; animation-delay: 1.3s; }
+.e7 { transform: translate(5px, -18px); opacity: 0.3; animation-delay: 0.9s; }
+.e8 { transform: translate(10px, -36px); opacity: 0.22; animation-delay: 0.98s; }
+.e9 { transform: translate(15px, -54px); opacity: 0.16; animation-delay: 1.06s; }
+.e10 { transform: translate(20px, -72px); opacity: 0.11; animation-delay: 1.14s; }
+.e11 { transform: translate(25px, -90px); opacity: 0.07; animation-delay: 1.22s; }
+.e12 { transform: translate(30px, -108px); opacity: 0.045; animation-delay: 1.3s; }
+
+/* ---------- 入场与切换 ---------- */
+
+@keyframes rise {
+  from { opacity: 0; transform: translateY(12px); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes rise-swap {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+
+/* 切换登录 / 注册时换一个同样的关键帧名来重播，并去掉入场延迟 */
+.view.is-entering .intro,
+.view.is-entering .card,
+.view.is-entering .switch {
+  animation: rise-swap 0.35s var(--ease) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pen,
+  .echo,
+  .intro,
+  .card,
+  .switch,
+  .view.is-entering .intro,
+  .view.is-entering .card,
+  .view.is-entering .switch {
+    animation: none;
+  }
+
+  body,
+  .card,
+  .control input {
+    transition: none;
+  }
+
+  .spinner circle {
+    animation-duration: 2.4s;
+  }
+
+  .primary.is-done .tick path {
+    animation: none;
+    stroke-dashoffset: 0;
+  }
+}

@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#F5F5F7">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#000000">
+<meta name="robots" content="noindex, nofollow">
+<title>登录 · 芽豆</title>
+<link rel="icon" type="image/svg+xml" href="/_yado/sign-in/logo.svg">
+<!-- 同步执行：在首帧前套用用户选过的深浅色，避免闪烁 -->
+<script src="/_yado/sign-in/theme.js?v=20261029b"></script>
+<link rel="stylesheet" href="/_yado/sign-in/app.css?v=20261231a">
+<script src="/_yado/sign-in/app.js?v=20261029b" defer></script>
+</head>
+<body>
+<!-- logo 三笔，供各处 <use> 复用；单独引用时按 pathLength=1 归一，便于做书写动画 -->
+<svg class="defs" aria-hidden="true" focusable="false">
+  <defs>
+    <g id="yado-strokes">
+      <path pathLength="1" d="M7.95612 101.968C7.95612 101.968 17.894 196.968 57.6456 199.468C97.3971 201.968 147.087 164.468 147.087 164.468"/>
+      <path pathLength="1" d="M12.925 301.968C12.925 301.968 77.5213 106.968 124.726 106.968C171.931 106.968 157.024 226.968 204.229 226.968C251.434 226.968 308.577 1.9682 308.577 1.9682"/>
+      <path pathLength="1" d="M171.931 149.468C171.931 149.468 243.981 111.968 278.764 111.968C308.522 111.968 331.954 118.335 356.831 131.069M356.831 131.069C358.954 132.156 361.087 133.289 363.236 134.468C389.141 148.687 388.893 184.339 373.174 209.468C357.972 233.769 332.436 240.505 306.093 229.468C265.627 212.514 322.687 160.889 355.782 131.968C356.126 131.668 356.475 131.368 356.831 131.069ZM356.831 131.069C374.823 115.927 407.956 101.968 407.956 101.968"/>
+    </g>
+    <!-- 回声线从中心向外渐隐，避免笔画两端拖出硬尾巴 -->
+    <radialGradient id="echo-fade" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0.45" stop-color="#fff"/>
+      <stop offset="1" stop-color="#000"/>
+    </radialGradient>
+    <mask id="echo-mask" maskContentUnits="objectBoundingBox">
+      <rect width="1" height="1" fill="url(#echo-fade)"/>
+    </mask>
+  </defs>
+</svg>
+
+<div class="page">
+  <main class="auth">
+    <header class="topbar">
+      <span class="brand" aria-hidden="true">
+        <svg viewBox="0 0 412 305" fill="none" stroke="currentColor" stroke-width="22"><use href="#yado-strokes"/></svg>
+      </span>
+      <div class="toolbar">
+        <button class="tool" type="button" id="lang-toggle">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3Z"/>
+          </svg>
+          <span id="lang-label">中</span>
+        </button>
+        <span class="tool-sep" aria-hidden="true"></span>
+        <button class="tool" type="button" id="theme-toggle">
+          <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="3.6"/><path d="M12 2.8v2M12 19.2v2M2.8 12h2M19.2 12h2M5.5 5.5l1.4 1.4M17.1 17.1l1.4 1.4M5.5 18.5l1.4-1.4M17.1 6.9l1.4-1.4"/>
+          </svg>
+          <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M19.5 14.6A7.8 7.8 0 0 1 9.4 4.5a7.8 7.8 0 1 0 10.1 10.1Z"/>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <div class="auth-body">
+      <!-- 手机上的主视觉：logo 按书写顺序画出来；桌面端由右侧展示区承担 -->
+      <div class="hero-mark" aria-hidden="true">
+        <svg viewBox="-70 -90 552 485" fill="none" stroke="currentColor">
+          <g class="echo-lines" stroke-width="1.6" mask="url(#echo-mask)">
+            <use href="#yado-strokes" class="echo e1"/>
+            <use href="#yado-strokes" class="echo e2"/>
+            <use href="#yado-strokes" class="echo e3"/>
+            <use href="#yado-strokes" class="echo e7"/>
+            <use href="#yado-strokes" class="echo e8"/>
+            <use href="#yado-strokes" class="echo e9"/>
+          </g>
+          <use class="pen" href="#yado-strokes" stroke-width="16"/>
+        </svg>
+      </div>
+
+      <section class="view" id="view-form">
+        <div class="intro">
+          <p class="eyebrow">YADO ACCOUNT</p>
+          <h1 id="title">欢迎回来</h1>
+          <p class="lede" id="subtitle">登录芽豆账号，所有芽豆产品通用</p>
+        </div>
+
+        <div class="card">
+          <div class="social" id="social" hidden>
+            <div class="social-list" id="social-list"></div>
+            <p class="divider" id="divider">或</p>
+          </div>
+
+          <form class="form" id="form" novalidate>
+            <div class="field" id="field-username">
+              <label for="username" id="username-label">用户名</label>
+              <div class="control">
+                <input id="username" name="username" type="text" autocomplete="username"
+                       autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="next"
+                       aria-describedby="username-note">
+              </div>
+              <p class="note" id="username-note" aria-live="polite"></p>
+            </div>
+
+            <div class="field" id="field-password">
+              <div class="label-row">
+                <label for="password" id="password-label">密码</label>
+              </div>
+              <div class="control">
+                <input id="password" name="password" type="password" autocomplete="current-password"
+                       enterkeyhint="go" aria-describedby="password-note">
+                <button class="reveal" type="button" id="password-reveal" aria-controls="password" aria-pressed="false" aria-label="显示密码">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z"/>
+                    <circle cx="12" cy="12" r="3"/>
+                    <path class="slash" d="M4.5 4.5l15 15"/>
+                  </svg>
+                </button>
+              </div>
+              <!-- 排在密码框后面：按 Tab 从用户名直接到密码；位置由 CSS 放回右上角 -->
+              <a class="quiet-link" id="forgot" href="/forgot-password" hidden>忘记密码？</a>
+              <p class="note" id="password-note" aria-live="polite"></p>
+            </div>
+
+            <div class="field" id="field-confirm" hidden>
+              <label for="confirm" id="confirm-label">再输一次密码</label>
+              <div class="control">
+                <input id="confirm" name="confirm" type="password" autocomplete="new-password"
+                       enterkeyhint="go" aria-describedby="confirm-note">
+              </div>
+              <p class="note" id="confirm-note" aria-live="polite"></p>
+            </div>
+
+            <p class="form-error" id="form-error" role="alert"></p>
+
+            <button class="primary" type="submit" id="submit">
+              <span class="label" id="submit-label">登录</span>
+              <svg class="spinner" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="8.5" pathLength="1"/>
+              </svg>
+              <svg class="tick" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path pathLength="1" d="M5 12.5l4.2 4.2L19 7"/>
+              </svg>
+            </button>
+          </form>
+
+          <p class="terms" id="terms" hidden></p>
+        </div>
+
+        <p class="switch" id="switch">
+          <span id="switch-prompt">还没有账号？</span>
+          <button class="link" type="button" id="switch-action">注册</button>
+        </p>
+      </section>
+
+      <!-- 会话失效：页面停留过久或被重复打开，只能回 App 重新发起 -->
+      <section class="view" id="view-expired" hidden>
+        <div class="intro">
+          <p class="eyebrow">YADO ACCOUNT</p>
+          <h1 id="expired-title">这次登录已失效</h1>
+          <p class="lede" id="expired-body">登录页面停留太久或已经用过。请回到 App，重新点一次登录。</p>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <!-- 桌面端展示区：大号 logo 与沿同一笔迹散开的回声线 -->
+  <aside class="showcase" aria-hidden="true">
+    <p class="showcase-tag">YADO</p>
+    <svg class="echoes" viewBox="-260 -230 932 765" fill="none" stroke="currentColor" preserveAspectRatio="xMidYMid meet">
+      <g class="echo-lines" stroke-width="1.1" mask="url(#echo-mask)">
+        <use href="#yado-strokes" class="echo e1"/>
+        <use href="#yado-strokes" class="echo e2"/>
+        <use href="#yado-strokes" class="echo e3"/>
+        <use href="#yado-strokes" class="echo e4"/>
+        <use href="#yado-strokes" class="echo e5"/>
+        <use href="#yado-strokes" class="echo e6"/>
+        <use href="#yado-strokes" class="echo e7"/>
+        <use href="#yado-strokes" class="echo e8"/>
+        <use href="#yado-strokes" class="echo e9"/>
+        <use href="#yado-strokes" class="echo e10"/>
+        <use href="#yado-strokes" class="echo e11"/>
+        <use href="#yado-strokes" class="echo e12"/>
+      </g>
+      <use class="pen showcase-logo" href="#yado-strokes" stroke-width="16"/>
+    </svg>
+    <p class="motto" id="motto">少即是多。</p>
+  </aside>
+</div>
+
+<p class="sr-only" id="status" aria-live="assertive"></p>
+</body>
+</html>
