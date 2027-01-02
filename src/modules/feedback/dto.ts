@@ -5,8 +5,10 @@ import type { z } from '@hono/zod-openapi';
 
 import type { FeedbackTicketRow } from '../../db/schema.js';
 import type { IFeedbackImageInfo, IMessageWithImages } from './images.js';
+import type { IAdminConversation } from './service.js';
 import {
   MESSAGE_PREVIEW_LENGTH,
+  type AdminConversationSchema,
   type AdminMessageSchema,
   type FeedbackMessageSchema,
   type FeedbackTicketSchema,
@@ -17,6 +19,9 @@ type FeedbackMessageDTO = z.infer<typeof FeedbackMessageSchema>;
 
 /** 管理端消息 */
 type AdminMessageDTO = z.infer<typeof AdminMessageSchema>;
+
+/** 管理端对话详情 */
+type AdminConversationDTO = z.infer<typeof AdminConversationSchema>;
 
 /** 反馈单 */
 type FeedbackTicketDTO = z.infer<typeof FeedbackTicketSchema>;
@@ -54,6 +59,7 @@ export function toAdminMessageDTO(row: IMessageWithImages): AdminMessageDTO {
     ticketId: row.ticketId,
     clientInfo: row.clientInfo,
     diagnostics: row.diagnostics ?? null,
+    readAt: row.readAt?.toISOString() ?? null,
   };
 }
 
@@ -65,6 +71,18 @@ export function toTicketDTO(row: FeedbackTicketRow): FeedbackTicketDTO {
     createdAt: row.createdAt.toISOString(),
     resolvedAt: row.resolvedAt?.toISOString() ?? null,
     lastMessageAt: row.lastMessageAt.toISOString(),
+  };
+}
+
+/** 管理端对话详情：对话信息、用户读到哪条，与全部反馈单 */
+export function toAdminConversationDTO({ conversation, tickets }: IAdminConversation): AdminConversationDTO {
+  return {
+    id: conversation.id,
+    product: conversation.product,
+    userId: conversation.userId,
+    userReadSeq: conversation.userReadSeq,
+    createdAt: conversation.createdAt.toISOString(),
+    tickets: tickets.map(toTicketDTO),
   };
 }
 

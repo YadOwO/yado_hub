@@ -86,6 +86,8 @@ export interface IFeedbackDiagnostic {
 
 /**
  * 反馈对话：每个用户在每个产品下一行，用户端始终只看到这一个对话。
+ *
+ * 用户第一次发消息、或管理员主动发起对话时创建；管理员打开了还没发消息时，对话下没有反馈单和消息。
  */
 export const feedbackConversations = yadoHubSchema.table(
   'feedback_conversations',
@@ -116,7 +118,7 @@ export const feedbackTickets = yadoHubSchema.table(
       .notNull()
       .references(() => feedbackConversations.id),
     status: text('status', { enum: FEEDBACK_TICKET_STATUSES }).notNull().default('pending'),
-    /** 开单时间，即这一轮第一条用户消息的时间 */
+    /** 开单时间，即这一轮第一条消息的时间 */
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     /** 最近一次标记已处理的时间；待处理时为空 */
     resolvedAt: timestamp('resolved_at', { withTimezone: true }),
@@ -140,7 +142,7 @@ export const feedbackTickets = yadoHubSchema.table(
 );
 
 /**
- * 反馈消息：只追加，不修改；只在用户注销账号时随对话整段删除。
+ * 反馈消息：只追加，发出后只补已读时间，其余不修改；只在用户注销账号时随对话整段删除。
  *
  * seq 用自增序号，既作为主键也作为排序、已读位置与分页游标；id 由客户端生成，网络重发时据此去重。
  */
@@ -164,6 +166,11 @@ export const feedbackMessages = yadoHubSchema.table(
     /** 用户勾选后随消息附带的 MetricKit 诊断；没有附带或管理员消息为空 */
     diagnostics: jsonb('diagnostics').$type<IFeedbackDiagnostic[]>(),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    /**
+     * 用户第一次读到这条管理员消息的时间。用户消息为空；加这一列（2027-01）之前读过的也为空，
+     * 所以读没读过以对话的 user_read_seq 为准，这里只补时间。
+     */
+    readAt: timestamp('read_at', { withTimezone: true }),
   },
   (table) => [
     uniqueIndex('feedback_messages_id_uniq').on(table.id),

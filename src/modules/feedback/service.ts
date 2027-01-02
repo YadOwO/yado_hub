@@ -7,7 +7,7 @@
  * 注销编排在删反馈之前已经把用户写进注销名单（shared/deleted-users.ts），发消息取到锁后再查一次名单，
  * 命中返回 403 ACCOUNT_DELETED，保证删除之后不会有并发的发消息重建数据。
  */
-import { and, asc, desc, eq, gt, inArray, lt, max, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, lt, lte, max, sql } from 'drizzle-orm';
 
 import type { ProductCode } from '../../config/products.js';
 import { db, type DbTransaction } from '../../db/index.js';
@@ -59,7 +59,7 @@ export interface IAdminTicketItem {
 /** 管理端对话详情 */
 export interface IAdminConversation {
   conversation: FeedbackConversationRow;
-  /** 全部反馈单，从旧到新 */
+  /** 全部反馈单，从旧到新；管理员刚打开、还没发消息的对话是空数组 */
   tickets: FeedbackTicketRow[];
 }
 
@@ -124,20 +124,22 @@ async function findLatestTicket(tx: DbTransaction, conversationId: string): Prom
  * 决定新消息归入哪一单。
  *
  * 用户消息：最新一单待处理就归入它，否则新开一单待处理。
- * 管理员回复：归入最新一单且不改状态；对话一定由用户消息创建，所以一定有单。
+ * 管理员消息：归入最新一单且不改状态；对话是管理员主动发起、还没有单时，新开一单直接算已处理——
+ * 没有要我们处理的事，等用户回复了再按上面的规则新开一单待处理。
  */
 async function resolveTicketId(tx: DbTransaction, conversationId: string, sender: FeedbackSender): Promise<string> {
   const latest = await findLatestTicket(tx, conversationId);
   if (latest !== undefined && (sender === 'admin' || latest.status === 'pending')) {
     return latest.id;
   }
-  if (sender === 'admin') {
-    throw new Error(`对话 ${conversationId} 没有反馈单`);
-  }
   // 消息写入后才知道序号，先占 0，同一事务内随即更新
   const [created] = await tx
     .insert(feedbackTickets)
-    .values({ conversationId, lastMessageSeq: 0 })
+    .values({
+      conversationId,
+      lastMessageSeq: 0,
+      ...(sender === 'admin' ? { status: 'resolved' as const, resolvedAt: sql`now()` } : {}),
+    })
     .returning({ id: feedbackTickets.id });
   if (created === undefined) {
     throw new Error('新建反馈单未返回结果');
@@ -245,6 +247,37 @@ export async function listUserMessages(
   return listConversationMessages(conversation.id, before, limit);
 }
 
+/**
+ * 锁住用户在某产品下的对话，还没有时先创建。
+ *
+ * 鉴权或核对名单之后用户才发起注销时，前面的检查拦不住；这里取到用户级的锁后再查一次注销名单，避免注销删完又重建对话。
+ *
+ * @throws 403 ACCOUNT_DELETED 用户已注销
+ */
+async function lockOrCreateConversation(
+  tx: DbTransaction,
+  product: ProductCode,
+  userId: string,
+): Promise<FeedbackConversationRow> {
+  await lockUserFeedback(tx, userId);
+  if (await isUserDeleted(userId, tx)) {
+    throw accountDeleted();
+  }
+  await tx
+    .insert(feedbackConversations)
+    .values({ product, userId })
+    .onConflictDoNothing({ target: [feedbackConversations.product, feedbackConversations.userId] });
+  const [conversation] = await tx
+    .select()
+    .from(feedbackConversations)
+    .where(and(eq(feedbackConversations.product, product), eq(feedbackConversations.userId, userId)))
+    .for('update');
+  if (conversation === undefined) {
+    throw new Error('创建反馈对话后未查到');
+  }
+  return conversation;
+}
+
 /** 用户发一条反馈消息；第一次发时创建对话。存好后按需提醒管理员，提醒失败不影响用户 */
 export async function sendUserMessage(
   product: ProductCode,
@@ -252,29 +285,8 @@ export async function sendUserMessage(
   message: INewMessage,
 ): Promise<IMessageWithImages> {
   const { result, shouldNotify } = await db.transaction(async (tx) => {
-    await lockUserFeedback(tx, userId);
-    // 鉴权通过后用户才发起注销时，鉴权拦不住这条请求；取到锁后再查一次注销名单，避免注销删完又重建对话
-    if (await isUserDeleted(userId, tx)) {
-      throw accountDeleted();
-    }
-    await tx
-      .insert(feedbackConversations)
-      .values({ product, userId })
-      .onConflictDoNothing({ target: [feedbackConversations.product, feedbackConversations.userId] });
-    const [conversation] = await tx
-      .select({ id: feedbackConversations.id })
-      .from(feedbackConversations)
-      .where(and(eq(feedbackConversations.product, product), eq(feedbackConversations.userId, userId)))
-      .for('update');
-    if (conversation === undefined) {
-      throw new Error('创建反馈对话后未查到');
-    }
-    const { message: result, isNew } = await appendMessageWithImages(
-      tx,
-      { id: conversation.id, product, userId },
-      'user',
-      message,
-    );
+    const conversation = await lockOrCreateConversation(tx, product, userId);
+    const { message: result, isNew } = await appendMessageWithImages(tx, conversation, 'user', message);
     return { result, shouldNotify: isNew && shouldNotifyFeedback(result, await findPreviousMessage(tx, result)) };
   });
   if (shouldNotify) {
@@ -288,23 +300,44 @@ export async function sendUserMessage(
  * 把用户已读位置推进到 seq，返回推进后的未读数。
  *
  * 只前进不后退；seq 超过对话实际最新序号时按最新序号算，避免以后的回复被提前算作已读。
+ * 这次新读到的管理员消息记下已读时间，给管理端看；先锁对话行，同时上报两次也只记第一次的时间。
  */
 export async function markUserRead(product: ProductCode, userId: string, seq: number): Promise<number> {
-  const conversation = await findUserConversation(product, userId);
-  if (conversation === undefined) {
-    return 0;
-  }
-  const [latest] = await db
-    .select({ seq: max(feedbackMessages.seq) })
-    .from(feedbackMessages)
-    .where(eq(feedbackMessages.conversationId, conversation.id));
-  const readSeq = Math.min(seq, latest?.seq ?? 0);
-  const [updated] = await db
-    .update(feedbackConversations)
-    .set({ userReadSeq: sql`greatest(${feedbackConversations.userReadSeq}, ${readSeq})` })
-    .where(eq(feedbackConversations.id, conversation.id))
-    .returning();
-  return countUnread(updated ?? conversation);
+  const conversation = await db.transaction(async (tx) => {
+    const [locked] = await tx
+      .select()
+      .from(feedbackConversations)
+      .where(and(eq(feedbackConversations.product, product), eq(feedbackConversations.userId, userId)))
+      .for('update');
+    if (locked === undefined) {
+      return undefined;
+    }
+    const [latest] = await tx
+      .select({ seq: max(feedbackMessages.seq) })
+      .from(feedbackMessages)
+      .where(eq(feedbackMessages.conversationId, locked.id));
+    const readSeq = Math.min(seq, latest?.seq ?? 0);
+    if (readSeq <= locked.userReadSeq) {
+      return locked;
+    }
+    await tx
+      .update(feedbackMessages)
+      .set({ readAt: sql`now()` })
+      .where(
+        and(
+          eq(feedbackMessages.conversationId, locked.id),
+          eq(feedbackMessages.sender, 'admin'),
+          gt(feedbackMessages.seq, locked.userReadSeq),
+          lte(feedbackMessages.seq, readSeq),
+        ),
+      );
+    await tx
+      .update(feedbackConversations)
+      .set({ userReadSeq: readSeq })
+      .where(eq(feedbackConversations.id, locked.id));
+    return { ...locked, userReadSeq: readSeq };
+  });
+  return conversation === undefined ? 0 : countUnread(conversation);
 }
 
 /** 用户的未读管理员消息数；还没发过消息时为 0 */
@@ -349,6 +382,19 @@ export async function listAdminTickets(filter: AdminTicketListQuery): Promise<IP
     items: page.items.map((row) => ({ ...row, lastMessage: messageBySeq.get(row.ticket.lastMessageSeq) ?? null })),
     nextBefore: page.nextBefore,
   };
+}
+
+/**
+ * 管理员主动发起对话：打开用户在某产品下的对话，还没有时创建一个空的。
+ *
+ * 只打开、不发消息时用户那边什么都看不到，反馈单列表里也没有；之后和回复一样发消息。
+ * 调用方要先核对过这个用户存在，这里只拦已注销的。
+ *
+ * @throws 403 ACCOUNT_DELETED 用户已注销
+ */
+export async function openAdminConversation(product: ProductCode, userId: string): Promise<IAdminConversation> {
+  const { id } = await db.transaction((tx) => lockOrCreateConversation(tx, product, userId));
+  return getAdminConversation(id);
 }
 
 /** 对话信息与它的全部反馈单 */
@@ -400,7 +446,7 @@ export async function storeAdminImage(conversationId: string, imageId: string, j
   await storeImage(conversation, imageId, jpeg);
 }
 
-/** 管理员回复，归入对话最新一单，不改变状态 */
+/** 管理员发一条消息，归入对话最新一单，不改变状态；对话里还没有单时新开一单，算已处理 */
 export async function sendAdminMessage(conversationId: string, message: INewMessage): Promise<IMessageWithImages> {
   return db.transaction(async (tx) => {
     const [conversation] = await tx

@@ -34,6 +34,7 @@ App 登录时要多申请这个 resource。App 未上线，不处理已登录设
 ## 反馈单规则
 
 - 用户第一次发消息时创建对话和第一条反馈单，状态为「待处理」。
+- 管理员主动发起对话（2027-01 加）：打开时只建对话，发了第一条消息才开单，这一单直接算「已处理」；用户回复后按下一条规则新开一单「待处理」，照常提醒。只打开不发，用户看不到任何变化。
 - 用户发消息：最新一条反馈单是「待处理」就归入它；是「已处理」就新开一条「待处理」的反馈单。
 - 管理员回复：归入最新一条反馈单，不改变状态（回复「收到，会修」时问题还没解决）。
 - 管理员可把反馈单标记为「已处理」，也可以把最新一条改回「待处理」；旧的反馈单不能改回，避免同一对话出现两条待处理。
@@ -58,7 +59,7 @@ App 登录时要多申请这个 resource。App 未上线，不处理已登录设
 | id | uuid |
 | conversation_id | |
 | status | `pending` / `resolved` |
-| created_at | 开单时间，即这一轮第一条用户消息的时间 |
+| created_at | 开单时间，即这一轮第一条消息的时间 |
 | resolved_at | 最近一次标记已处理的时间，待处理时为空 |
 | last_message_seq | 本单最新一条消息的序号，列表按它倒序，也作分页游标 |
 | last_message_at | 本单最新一条消息的时间 |
@@ -74,6 +75,7 @@ App 登录时要多申请这个 resource。App 未上线，不处理已登录设
 | content | 纯文本，最多 1000 字；只发图片时是空串 |
 | client_info | jsonb，只有用户消息带：App 版本、系统版本、机型、语言 |
 | created_at | 服务端时间 |
+| read_at | 用户第一次读到这条管理员消息的时间（2027-01 加）；更早读过的为空，读没读过看 `user_read_seq` |
 
 `feedback_images`：反馈图片，见下文「图片」。
 
@@ -86,6 +88,11 @@ App 登录时要多申请这个 resource。App 未上线，不处理已登录设
 | width / height | 像素尺寸，界面先占好位置 |
 | data | JPEG 字节；过了保存期清空 |
 | created_at | |
+
+## 已读
+
+- App 打开反馈页、加载出新的管理员消息后上报已读（`POST /read`），只看到角标没点进去仍算未读。
+- 管理端每条管理员消息下面显示「未读」或「已读 时间」，时间从 2027-01 开始记。
 
 ## 提醒管理员
 
@@ -125,7 +132,8 @@ App 登录时要多申请这个 resource。App 未上线，不处理已登录设
 | --- | --- | --- |
 | GET | `/v1/admin/status` | `isAdmin` 与待处理反馈单数；非管理员返回 `isAdmin: false` |
 | GET | `/v1/admin/feedback/tickets?status=&product=&before=&limit=` | 反馈单列表：产品、用户 ID、状态、最后一条消息摘要 |
-| GET | `/v1/admin/feedback/conversations/{id}` | 对话信息与它的全部反馈单，详情页画分隔线用 |
+| POST | `/v1/admin/feedback/conversations` | 主动发起对话：`product`、`userId`，已有就返回已有的；用户 ID 要先核对过存在 |
+| GET | `/v1/admin/feedback/conversations/{id}` | 对话信息、用户读到哪条（`userReadSeq`）与它的全部反馈单，详情页画分隔线用 |
 | GET | `/v1/admin/feedback/conversations/{id}/messages?before=&limit=` | 拉消息，带 `ticketId` 与用户的 `clientInfo` |
 | POST | `/v1/admin/feedback/conversations/{id}/messages` | 回复：`id`、`content`、`imageIds`，归入最新反馈单 |
 | POST | `/v1/admin/feedback/conversations/{id}/images/{imageId}` | 传一张回复用的图片 |
