@@ -302,7 +302,8 @@ export const AnnouncementListSchema = z.object({ items: z.array(AnnouncementSche
 export const AnnouncementEventSchema = z
   .object({
     event: z.enum(['shown', ...ANNOUNCEMENT_ACTIONS]).openapi({
-      description: 'shown 弹出来了，primary 点了主按钮（去看看、领取），dismiss 点了知道了或下滑关掉',
+      description:
+        'shown 弹出来了，primary 点了主按钮（去看看、领取），acknowledge 点了知道了，swipe 没点按钮、直接划掉；dismiss 是老版本报的，分不清点了知道了还是划掉',
     }),
     version: VersionSchema.openapi({ description: 'App 版本号' }),
   })
@@ -344,11 +345,15 @@ export const AdminAnnouncementSchema = AnnouncementContentSchema.extend({
   stats: z.object({
     shown: z.number().int().nonnegative().openapi({ description: '看到的登录用户数' }),
     primary: z.number().int().nonnegative().openapi({ description: '最后点了主按钮的登录用户数' }),
-    dismiss: z.number().int().nonnegative().openapi({ description: '最后关掉的登录用户数' }),
+    acknowledge: z.number().int().nonnegative().openapi({ description: '最后点了知道了的登录用户数' }),
+    swipe: z.number().int().nonnegative().openapi({ description: '最后没点按钮、直接划掉的登录用户数' }),
+    dismiss: z.number().int().nonnegative().openapi({ description: '用老版本关掉的登录用户数，分不清点了知道了还是划掉' }),
     claimed: z.number().int().nonnegative().openapi({ description: '领到礼物的用户数' }),
     guestShown: z.number().int().nonnegative().openapi({ description: '没登录的人看到的次数，只是大概' }),
     guestPrimary: z.number().int().nonnegative(),
-    guestDismiss: z.number().int().nonnegative(),
+    guestAcknowledge: z.number().int().nonnegative(),
+    guestSwipe: z.number().int().nonnegative(),
+    guestDismiss: z.number().int().nonnegative().openapi({ description: '没登录的人用老版本关掉的次数，分不清点了知道了还是划掉' }),
   }),
 }).openapi('AdminAnnouncement');
 

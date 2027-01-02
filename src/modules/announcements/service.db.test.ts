@@ -156,10 +156,32 @@ describe('公告（连数据库）', { skip: shouldSkip ? '没设 TEST_DATABASE_
     await service.recordGuestEvent('yadoa', id, 'shown');
     await service.recordGuestEvent('yadoa', id, 'dismiss');
     const { stats } = await service.getAdminAnnouncement(id);
-    assert.deepEqual(stats, { shown: 1, primary: 1, dismiss: 0, claimed: 0, guestShown: 2, guestPrimary: 0, guestDismiss: 1 });
+    assert.deepEqual(stats, {
+      shown: 1, primary: 1, acknowledge: 0, swipe: 0, dismiss: 0, claimed: 0,
+      guestShown: 2, guestPrimary: 0, guestAcknowledge: 0, guestSwipe: 0, guestDismiss: 1,
+    });
     const page = await service.listReceipts(id, false, 10, undefined);
     assert.equal(page.items[0]?.userId, userId);
     assert.equal(page.items[0]?.action, 'primary');
+    await service.stopAnnouncement(id, 'admin');
+  });
+
+  it('关掉分三种记：点「知道了」、划掉、老版本报的分不清', async () => {
+    const { id } = await publish({});
+    const closings = ['acknowledge', 'swipe', 'swipe', 'dismiss'] as const;
+    for (const event of closings) {
+      const userId = randomUUID();
+      await service.recordUserEvent(userId, 'yadoa', id, { event: 'shown', version: '1.10' });
+      await service.recordUserEvent(userId, 'yadoa', id, { event, version: '1.10' });
+      await service.recordGuestEvent('yadoa', id, event);
+    }
+    const { stats } = await service.getAdminAnnouncement(id);
+    assert.deepEqual(stats, {
+      shown: 4, primary: 0, acknowledge: 1, swipe: 2, dismiss: 1, claimed: 0,
+      guestShown: 0, guestPrimary: 0, guestAcknowledge: 1, guestSwipe: 2, guestDismiss: 1,
+    });
+    const page = await service.listReceipts(id, false, 10, undefined);
+    assert.deepEqual(page.items.map((item) => item.action), [...closings].reverse());
     await service.stopAnnouncement(id, 'admin');
   });
 

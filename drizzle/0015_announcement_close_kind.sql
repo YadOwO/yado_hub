@@ -1,0 +1,4 @@
+ALTER TABLE "yado_hub"."announcement_receipts" DROP CONSTRAINT "announcement_receipts_action_check";--> statement-breakpoint
+ALTER TABLE "yado_hub"."announcements" ADD COLUMN "guest_acknowledge_count" integer DEFAULT 0 NOT NULL;--> statement-breakpoint
+ALTER TABLE "yado_hub"."announcements" ADD COLUMN "guest_swipe_count" integer DEFAULT 0 NOT NULL;--> statement-breakpoint
+ALTER TABLE "yado_hub"."announcement_receipts" ADD CONSTRAINT "announcement_receipts_action_check" CHECK ("yado_hub"."announcement_receipts"."action" is null or "yado_hub"."announcement_receipts"."action" in ('primary', 'acknowledge', 'swipe', 'dismiss'));

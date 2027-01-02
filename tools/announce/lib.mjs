@@ -187,6 +187,14 @@ export function describeConflict(current) {
   return lines.join('\n');
 }
 
+/** 没点主按钮的人怎么关掉的。老版本 App 报的分不清；只有老版本的数时不写前两个 0，免得看成没人点「知道了」。旧版 hub 没有前两个数 */
+function describeClosed({ acknowledge = 0, swipe = 0, dismiss }) {
+  const known = `${acknowledge} 人点「知道了」、${swipe} 人划掉`;
+  const unclear = `${dismiss} 人用老版本关掉（分不清哪种）`;
+  if (dismiss === 0) return known;
+  return acknowledge + swipe > 0 ? `${known}、${unclear}` : unclear;
+}
+
 /** 一条已发公告的状态和总数，一行 */
 export function describeSent(item, now = new Date()) {
   const state = item.stoppedAt !== null ? '已停用' : item.endsAt !== null && new Date(item.endsAt) <= now ? '已结束' : '生效中';
@@ -194,5 +202,5 @@ export function describeSent(item, now = new Date()) {
   const claimed = item.gift === null ? '' : `，${stats.claimed} 人领到`;
   const audience = item.audience === 'all' ? '所有人' : `指定 ${item.recipientCount} 人`;
   return `${item.id}  [${state}] ${item.isTrial ? '试发 ' : ''}${TYPES[item.type]}「${item.texts['zh-Hans'].title}」 ${audience}，${formatTime(item.createdAt)}发；` +
-    `${stats.shown} 人看到、${stats.primary} 人点按钮、${stats.dismiss} 人关掉${claimed}；没登录的看到 ${stats.guestShown} 次`;
+    `${stats.shown} 人看到、${stats.primary} 人点按钮、${describeClosed(stats)}${claimed}；没登录的看到 ${stats.guestShown} 次`;
 }

@@ -514,10 +514,13 @@ export const ANNOUNCEMENT_AUDIENCES = ['all', 'users'] as const;
 /** 发给谁 */
 export type AnnouncementAudience = (typeof ANNOUNCEMENT_AUDIENCES)[number];
 
-/** 用户在公告弹层上最后点了什么：primary 主按钮（去看看、领取），dismiss 关掉（知道了、下滑） */
-export const ANNOUNCEMENT_ACTIONS = ['primary', 'dismiss'] as const;
+/**
+ * 用户在公告弹层上最后做了什么：primary 点主按钮（去看看、领取），acknowledge 点「知道了」，swipe 没点按钮、直接划掉。
+ * dismiss 是老版本 App 报的，分不清点了「知道了」还是划掉；老版本还在用，不能删。
+ */
+export const ANNOUNCEMENT_ACTIONS = ['primary', 'acknowledge', 'swipe', 'dismiss'] as const;
 
-/** 用户在公告弹层上最后点了什么 */
+/** 用户在公告弹层上最后做了什么 */
 export type AnnouncementReceiptAction = (typeof ANNOUNCEMENT_ACTIONS)[number];
 
 /**
@@ -555,7 +558,11 @@ export const announcements = yadoHubSchema.table(
     guestShownCount: integer('guest_shown_count').notNull().default(0),
     /** 没登录的人点主按钮的次数 */
     guestPrimaryCount: integer('guest_primary_count').notNull().default(0),
-    /** 没登录的人关掉的次数 */
+    /** 没登录的人点「知道了」的次数 */
+    guestAcknowledgeCount: integer('guest_acknowledge_count').notNull().default(0),
+    /** 没登录的人没点按钮、直接划掉的次数 */
+    guestSwipeCount: integer('guest_swipe_count').notNull().default(0),
+    /** 没登录的人用老版本 App 关掉的次数，分不清是点了「知道了」还是划掉 */
     guestDismissCount: integer('guest_dismiss_count').notNull().default(0),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     /** 发布的管理员，Logto 用户 ID */
@@ -640,7 +647,10 @@ export const announcementReceipts = yadoHubSchema.table(
     primaryKey({ columns: [table.announcementId, table.userId] }),
     index('announcement_receipts_user_idx').on(table.userId),
     index('announcement_receipts_page_idx').on(table.announcementId, table.seq),
-    check('announcement_receipts_action_check', sql`${table.action} is null or ${table.action} in ('primary', 'dismiss')`),
+    check(
+      'announcement_receipts_action_check',
+      sql`${table.action} is null or ${table.action} in ('primary', 'acknowledge', 'swipe', 'dismiss')`,
+    ),
   ],
 );
 

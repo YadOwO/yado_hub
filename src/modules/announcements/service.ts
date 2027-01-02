@@ -157,9 +157,17 @@ export async function recordGuestEvent(product: ProductCode, id: string, event: 
   const column = {
     shown: announcements.guestShownCount,
     primary: announcements.guestPrimaryCount,
+    acknowledge: announcements.guestAcknowledgeCount,
+    swipe: announcements.guestSwipeCount,
     dismiss: announcements.guestDismissCount,
   }[event];
-  const key = { shown: 'guestShownCount', primary: 'guestPrimaryCount', dismiss: 'guestDismissCount' }[event];
+  const key = {
+    shown: 'guestShownCount',
+    primary: 'guestPrimaryCount',
+    acknowledge: 'guestAcknowledgeCount',
+    swipe: 'guestSwipeCount',
+    dismiss: 'guestDismissCount',
+  }[event];
   await db
     .update(announcements)
     .set({ [key]: sql`${column} + 1` })
@@ -436,6 +444,8 @@ async function toAdminDTOs(rows: readonly AnnouncementRow[]): Promise<AdminAnnou
         id: announcementReceipts.announcementId,
         shown: count(),
         primary: sql<number>`count(*) filter (where ${announcementReceipts.action} = 'primary')`.mapWith(Number),
+        acknowledge: sql<number>`count(*) filter (where ${announcementReceipts.action} = 'acknowledge')`.mapWith(Number),
+        swipe: sql<number>`count(*) filter (where ${announcementReceipts.action} = 'swipe')`.mapWith(Number),
         dismiss: sql<number>`count(*) filter (where ${announcementReceipts.action} = 'dismiss')`.mapWith(Number),
         claimed: count(announcementReceipts.claimedAt),
       })
@@ -467,10 +477,14 @@ async function toAdminDTOs(rows: readonly AnnouncementRow[]): Promise<AdminAnnou
       stats: {
         shown: stats?.shown ?? 0,
         primary: stats?.primary ?? 0,
+        acknowledge: stats?.acknowledge ?? 0,
+        swipe: stats?.swipe ?? 0,
         dismiss: stats?.dismiss ?? 0,
         claimed: stats?.claimed ?? 0,
         guestShown: row.guestShownCount,
         guestPrimary: row.guestPrimaryCount,
+        guestAcknowledge: row.guestAcknowledgeCount,
+        guestSwipe: row.guestSwipeCount,
         guestDismiss: row.guestDismissCount,
       },
     };

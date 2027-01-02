@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 
-import { confirmCode, contentCode, describeConflict, describeDraft, isSameAnnouncement, mapMedia, parseDraft } from './lib.mjs';
+import { confirmCode, contentCode, describeConflict, describeDraft, describeSent, isSameAnnouncement, mapMedia, parseDraft } from './lib.mjs';
 
 const base = { type: 'greeting', texts: { 'zh-Hans': { title: '新年快乐' } } };
 const parse = (overrides = {}) => parseDraft(JSON.stringify({ ...base, ...overrides }));
@@ -135,5 +135,23 @@ describe('用户改过的草稿', () => {
     const text = describeConflict({ ...current, media: null, targets: [] });
     assert.doesNotMatch(text, /下载到草稿文件旁边/);
     assert.match(text, /管理端现在没勾服务器/);
+  });
+});
+
+describe('已发公告的总数', () => {
+  /** 一条已发的公告，统计由用例给 */
+  const sent = (stats) => describeSent({
+    id: 'a', type: 'notice', texts: { 'zh-Hans': { title: '通知' } }, gift: null, audience: 'all', isTrial: false,
+    createdAt: '2027-01-01T00:00:00.000Z', endsAt: null, stoppedAt: null, stats: { shown: 9, primary: 2, guestShown: 0, ...stats },
+  });
+
+  it('点「知道了」和划掉分开写；老版本报的单独写明分不清，没有就不写', () => {
+    assert.match(sent({ acknowledge: 3, swipe: 1, dismiss: 2 }), /3 人点「知道了」、1 人划掉、2 人用老版本关掉（分不清哪种）/);
+    assert.doesNotMatch(sent({ acknowledge: 3, swipe: 1, dismiss: 0 }), /老版本/);
+  });
+
+  it('只有老版本的数时不写「0 人点知道了」；旧版 hub 没有新的两个数也能写', () => {
+    assert.match(sent({ dismiss: 4 }), /2 人点按钮、4 人用老版本关掉（分不清哪种）/);
+    assert.match(sent({ dismiss: 0 }), /0 人点「知道了」、0 人划掉；/);
   });
 });
