@@ -84,12 +84,11 @@ describe('主动发起对话与已读（连数据库）', { skip: shouldSkip ? '
   it('我们先发的单算已处理，用户回复后新开一单待处理', async () => {
     const userId = newUser();
     const { conversation } = await service.openAdminConversation('yadoa', userId);
-    const pendingBefore = await service.countPendingTickets();
     const first = await service.sendAdminMessage(conversation.id, text('你好'));
     const second = await service.sendAdminMessage(conversation.id, text('想请教一下'));
 
     assert.equal(second.ticketId, first.ticketId);
-    assert.equal(await service.countPendingTickets(), pendingBefore);
+    assert.deepEqual(await ticketsOf(userId), [{ status: 'resolved' }]);
     const [ticket] = (await service.getAdminConversation(conversation.id)).tickets;
     assert.equal(ticket?.status, 'resolved');
     assert.notEqual(ticket?.resolvedAt, null);
