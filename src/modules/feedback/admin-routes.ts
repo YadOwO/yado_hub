@@ -11,7 +11,7 @@ import { requireAuth } from '../../middleware/auth.js';
 import { payloadTooLarge } from '../../shared/errors.js';
 import { createApp, jsonError } from '../../shared/openapi.js';
 import { PageQuerySchema } from '../../shared/pagination.js';
-import { displayContent, toAdminMessageDTO, toPreview, toTicketDTO } from './dto.js';
+import { displayContent, toAdminConversationDTO, toAdminMessageDTO, toPreview, toTicketDTO } from './dto.js';
 import { imageResponse } from './image-response.js';
 import { readImage } from './images.js';
 import {
@@ -26,6 +26,7 @@ import {
   IMAGE_CONTENT_TYPE,
   IMAGE_MAX_BYTES,
   ImageBytesSchema,
+  OpenAdminConversationSchema,
   SendAdminMessageSchema,
   UpdateTicketStatusSchema,
 } from './schemas.js';
@@ -33,6 +34,7 @@ import {
   getAdminConversation,
   listAdminMessages,
   listAdminTickets,
+  openAdminConversation,
   sendAdminMessage,
   storeAdminImage,
   updateTicketStatus,
@@ -56,6 +58,28 @@ const listTicketsRoute = createRoute({
     400: jsonError('参数校验失败'),
     401: jsonError('未通过身份校验'),
     403: jsonError('不是管理员'),
+  },
+});
+
+/** 主动发起对话的 OpenAPI 契约 */
+const openConversationRoute = createRoute({
+  method: 'post',
+  path: '/conversations',
+  tags: ['admin'],
+  summary: '主动发起对话',
+  description:
+    '打开某个用户在某个产品下的对话，已有就返回已有的，没有就建一个空的；之后用「回复」发消息。' +
+    '没发消息之前用户看不到任何变化。这里不核对用户是否存在，调用前先用 /v1/admin/announcements/resolve-users 查到 ID。',
+  middleware: [requireAuth, requireAdmin] as const,
+  security: [{ Bearer: [] }],
+  request: {
+    body: { required: true, content: { 'application/json': { schema: OpenAdminConversationSchema } } },
+  },
+  responses: {
+    200: { description: '对话详情', content: { 'application/json': { schema: AdminConversationSchema } } },
+    400: jsonError('参数校验失败'),
+    401: jsonError('未通过身份校验'),
+    403: jsonError('不是管理员，或用户已注销'),
   },
 });
 
@@ -104,7 +128,7 @@ const sendMessageRoute = createRoute({
   tags: ['admin'],
   summary: '回复',
   description:
-    '归入对话最新一条反馈单，不改变其状态。同一 id 重发时返回已有消息。' +
+    '归入对话最新一条反馈单，不改变其状态；主动发起的对话还没有反馈单时新开一条，算已处理。同一 id 重发时返回已有消息。' +
     '图片先逐张上传，这里只带 ID；带了图片时正文可以为空。',
   middleware: [requireAuth, requireAdmin] as const,
   security: [{ Bearer: [] }],
@@ -226,19 +250,14 @@ app.openapi(listTicketsRoute, async (c) => {
   );
 });
 
+app.openapi(openConversationRoute, async (c) => {
+  const { product, userId } = c.req.valid('json');
+  return c.json(toAdminConversationDTO(await openAdminConversation(product, userId)), 200);
+});
+
 app.openapi(getConversationRoute, async (c) => {
   const { id } = c.req.valid('param');
-  const { conversation, tickets } = await getAdminConversation(id);
-  return c.json(
-    {
-      id: conversation.id,
-      product: conversation.product,
-      userId: conversation.userId,
-      createdAt: conversation.createdAt.toISOString(),
-      tickets: tickets.map(toTicketDTO),
-    },
-    200,
-  );
+  return c.json(toAdminConversationDTO(await getAdminConversation(id)), 200);
 });
 
 app.openapi(listMessagesRoute, async (c) => {

@@ -254,16 +254,33 @@ export const AdminConversationSchema = z
     id: z.uuid(),
     product: StoredProductSchema,
     userId: z.string().openapi({ description: 'Logto 用户 ID' }),
+    userReadSeq: z.number().int().nonnegative().openapi({
+      description: '用户已读到的消息序号：管理员消息的 seq 不大于它就是已读，还没读过是 0',
+      example: 42,
+    }),
     createdAt: z.iso.datetime(),
-    tickets: z.array(FeedbackTicketSchema).openapi({ description: '全部反馈单，从旧到新' }),
+    tickets: z.array(FeedbackTicketSchema).openapi({ description: '全部反馈单，从旧到新；刚打开、还没发消息的对话是空数组' }),
   })
   .openapi('AdminFeedbackConversation');
+
+/** 管理员主动发起对话的请求体 */
+export const OpenAdminConversationSchema = z
+  .object({
+    product: ProductSchema,
+    userId: z.string().trim().min(1).max(128).openapi({
+      description: 'Logto 用户 ID；只认 ID，邮箱和用户名先用 /v1/admin/announcements/resolve-users 换成 ID',
+    }),
+  })
+  .openapi('OpenAdminFeedbackConversation');
 
 /** 管理端看到的一条消息 */
 export const AdminMessageSchema = FeedbackMessageSchema.extend({
   ticketId: z.uuid().openapi({ description: '所属反馈单，用于在对话中画分隔线' }),
   clientInfo: FeedbackClientInfoSchema.nullable().openapi({ description: '用户消息附带的设备信息；管理员消息为 null' }),
   diagnostics: z.array(FeedbackDiagnosticSchema).nullable().openapi({ description: '用户附带的诊断；没有时为 null' }),
+  readAt: z.iso.datetime().nullable().openapi({
+    description: '用户第一次读到这条管理员消息的时间；用户消息、还没读的、2027-01 记时间之前读过的为 null，读没读过看对话的 userReadSeq',
+  }),
 }).openapi('AdminFeedbackMessage');
 
 /** 管理端消息列表，按序号倒序 */

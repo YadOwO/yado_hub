@@ -149,7 +149,8 @@ pnpm run dev
 | --- | --- | --- |
 | GET | `/v1/admin/status` | 是否管理员、待处理反馈单数、agent 待办数；任何登录用户都可调用 |
 | GET | `/v1/admin/feedback/tickets?status=&product=&before=&limit=` | 反馈单列表 |
-| GET | `/v1/admin/feedback/conversations/{id}` | 对话与全部反馈单 |
+| POST | `/v1/admin/feedback/conversations` | 主动发起对话：按产品和用户 ID 打开对话，没有就建一个空的 |
+| GET | `/v1/admin/feedback/conversations/{id}` | 对话、用户读到哪条与全部反馈单 |
 | GET | `/v1/admin/feedback/conversations/{id}/messages?before=&limit=` | 对话消息 |
 | POST | `/v1/admin/feedback/conversations/{id}/messages` | 回复 |
 | GET | `/v1/admin/feedback/images/{id}` | 读用户发来的图片，返回 JPEG |
@@ -186,7 +187,7 @@ agentd 用（机器凭证，不是 Logto 登录）：
 | 400 | `IDENTITY_VERIFICATION_FAILED` | 注销前验证身份没通过，`details.reason`：`wrong_password`、`code_mismatch`、`code_invalid`、`email_unavailable`、`login_not_recent` |
 | 401 | `UNAUTHORIZED` | token 缺失或无效，或账号已注销（注销名单里的用户） |
 | 403 | `FORBIDDEN` | 不是管理员 |
-| 403 | `ACCOUNT_DELETED` | 发消息、传反馈图片、授权数据联动、换头像或改昵称与注销同时发生、注销先完成 |
+| 403 | `ACCOUNT_DELETED` | 管理员对已注销的用户发起对话；发消息、传反馈图片、授权数据联动、换头像或改昵称与注销同时发生、注销先完成 |
 | 403 | `ACCOUNT_VERIFICATION_REQUIRED` | 注销票据无效、已过期或不属于当前用户，App 回到验证身份这一步 |
 | 403 | `DATA_LINK_NOT_GRANTED` | 取联动汇总时用户没授权（或已取消） |
 | 404 | `NOT_FOUND` | 对话或反馈单不存在；反馈图片不存在、不是本人的或过了保存期 |
